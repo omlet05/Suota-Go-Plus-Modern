@@ -1,3 +1,5 @@
+using System;
+using Microsoft.Maui.Controls;
 using Prism;
 using Prism.Events;
 using Prism.Ioc;
@@ -14,7 +16,17 @@ namespace suota_pgp
         protected override void OnInitialized()
         {
             InitializeComponent();
-            var result = NavigationService.NavigateAsync("NavigationPage/MainPage");
+            try
+            {
+                NavigationService.NavigateAsync("NavigationPage/MainPage");
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Error("SUOTA_APP", "navigation failed: " + ex);
+                MainPage = new ContentPage { Content = new Label { Text = "ERR: " + ex.Message } };
+            }
+            if (MainPage == null && Prism.PrismApplication.PendingMainPage != null)
+                MainPage = Prism.PrismApplication.PendingMainPage;
         }
 
         protected override void RegisterTypes(IContainerRegistry containerRegistry)

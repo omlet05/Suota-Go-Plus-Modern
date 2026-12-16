@@ -8,6 +8,7 @@ namespace suota_pgp
 		public DeviceInfoView()
 		{
 			InitializeComponent();
+			BindingContext = Prism.PrismApplication.Instance.Container.Resolve<DeviceInfoViewModel>();
 		}
 	}
 }

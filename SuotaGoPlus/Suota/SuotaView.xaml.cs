@@ -7,6 +7,7 @@ namespace suota_pgp
 		public SuotaView()
 		{
 			InitializeComponent();
+			BindingContext = Prism.PrismApplication.Instance.Container.Resolve<SuotaViewModel>();
 		}
 	}
 }

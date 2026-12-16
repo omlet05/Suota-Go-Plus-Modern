@@ -4,8 +4,6 @@
             xmlns:local="clr-namespace:suota_pgp"
             x:Class="suota_pgp.MainPage"
             Title="Pokemon GO Plus Key Extractor">
-    <TabbedPage.Children>
-        <local:ConnectView />
-        <local:DeviceInfoView />
-    </TabbedPage.Children>
+    <local:ConnectView />
+    <local:DeviceInfoView />
 </TabbedPage>

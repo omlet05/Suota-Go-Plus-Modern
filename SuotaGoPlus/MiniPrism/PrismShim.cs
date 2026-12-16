@@ -9,6 +9,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.ApplicationModel;
 
@@ -125,25 +126,37 @@ namespace Prism.Navigation
         private readonly Prism.Ioc.MiniContainer _container;
         public NavigationService(Prism.Ioc.MiniContainer container) { _container = container; }
 
-        public async Task NavigateAsync(string name)
+        // NOTE: must stay synchronous — it is called from the App constructor where
+        // no SynchronizationContext exists yet; an await here would drop the
+        // continuation on a thread-pool thread and MainPage would never be set.
+        public Task NavigateAsync(string name)
         {
             var parts = name.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            Page root = null;
-            foreach (var part in parts)
-            {
-                var page = _container.ResolvePage(part);
-                if (root == null) root = page;
-                else if (root is NavigationPage nav) await nav.PushAsync(page);
-                else root = new NavigationPage(root) { /* then push below */ };
-            }
-            // handle "NavigationPage/MainPage": wrap in NavigationPage
+            if (parts.Length == 0) return Task.CompletedTask;
+
             if (parts.Length > 1 && parts[0] == nameof(NavigationPage))
             {
+                // "NavigationPage/MainPage": wrap the target page in a NavigationPage
                 var inner = _container.ResolvePage(parts[1]);
-                root = new NavigationPage(inner);
+                Android.Util.Log.Info("PRISMSHIM", "NavigateAsync: resolved " + parts[1]);
+                var root = new NavigationPage(inner);
+                PrismApplication.PendingMainPage = root;
+                if (Application.Current != null)
+                    Application.Current.MainPage = root;
+                return Task.CompletedTask;
             }
-            if (Application.Current != null)
-                Application.Current.MainPage = root;
+
+            var page = _container.ResolvePage(parts[0]);
+            var main = Application.Current?.MainPage;
+            if (main is NavigationPage nav)
+                _ = nav.PushAsync(page); // fire and forget, we are on the UI thread here
+            else
+            {
+                PrismApplication.PendingMainPage = page;
+                if (Application.Current != null)
+                    Application.Current.MainPage = page;
+            }
+            return Task.CompletedTask;
         }
 
         public async Task GoBackAsync(INavigationParameters parameters = null)
@@ -195,7 +208,13 @@ namespace Prism.Ioc
         {
             if (!_pages.TryGetValue(name, out var pageType))
                 throw new InvalidOperationException($"Page not registered: {name}");
-            var page = (Page)Activator.CreateInstance(pageType);
+            Page page;
+            try { page = (Page)Activator.CreateInstance(pageType); }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Error("PRISMSHIM", $"ResolvePage({name}) failed: " + ex);
+                throw;
+            }
             // ViewModelLocator convention: ConnectView -> ConnectViewModel
             var vmName = pageType.Name.EndsWith("View") ? pageType.Name + "Model" : null;
             if (vmName != null)
@@ -223,8 +242,17 @@ namespace Prism
         public Prism.Ioc.IContainerExtension Container { get; }
         public Prism.Navigation.INavigationService NavigationService { get; }
 
+        // Set by the NavigationService when it runs before Application.Current exists
+        // (App constructor); consumed in CreateWindow.
+        internal static Page PendingMainPage;
+
+        // static handle for view constructors (Application.Current may still be null there)
+        public static PrismApplication Instance { get; private set; }
+
         protected PrismApplication(IPlatformInitializer initializer = null)
         {
+            Instance = this;
+            Android.Util.Log.Info("PRISMSHIM", "PrismApplication ctor");
             var container = new Prism.Ioc.MiniContainer();
             container.RegisterInstance<Prism.Events.IEventAggregator>(new Prism.Events.EventAggregator());
             RegisterTypes(container);
@@ -233,7 +261,22 @@ namespace Prism
             container.RegisterInstance<Prism.Navigation.INavigationService>(nav);
             Container = container;
             NavigationService = nav;
-            OnInitialized();
+            try { OnInitialized(); }
+            catch (Exception ex) { Android.Util.Log.Error("PRISMSHIM", "OnInitialized failed: " + ex); }
+            if (MainPage == null && PendingMainPage != null)
+                MainPage = PendingMainPage;
+        }
+
+        protected override Window CreateWindow(IActivationState? activationState)
+        {
+            Android.Util.Log.Info("PRISMSHIM", "CreateWindow: pending=" + (PendingMainPage != null) + " mainpage=" + (MainPage != null));
+            var page = PendingMainPage ?? MainPage;
+            if (page != null)
+            {
+                if (MainPage == null) MainPage = page;
+                return new Window(page);
+            }
+            return base.CreateWindow(activationState);
         }
 
         protected virtual void RegisterTypes(Prism.Ioc.IContainerRegistry containerRegistry) { }

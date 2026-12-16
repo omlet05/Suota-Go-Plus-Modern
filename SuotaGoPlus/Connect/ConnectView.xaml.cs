@@ -8,7 +8,7 @@ namespace suota_pgp
         public ConnectView()
         {
             InitializeComponent();
-            BindingContext = ((App)Microsoft.Maui.Controls.Application.Current).Container.Resolve<ConnectViewModel>();
+            BindingContext = Prism.PrismApplication.Instance.Container.Resolve<ConnectViewModel>();
         }
     }
 }
