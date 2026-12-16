@@ -21,7 +21,11 @@ namespace Prism.Logging
     public class DebugLogger : ILoggerFacade
     {
         public void Log(string message, Category category, Priority priority)
-            => System.Diagnostics.Debug.WriteLine($"[{category}/{priority}] {message}");
+        {
+            var line = $"[{category}/{priority}] {message}";
+            System.Diagnostics.Debug.WriteLine(line);
+            try { Android.Util.Log.Info("SUOTA_APP", line); } catch { }
+        }
     }
 }
 

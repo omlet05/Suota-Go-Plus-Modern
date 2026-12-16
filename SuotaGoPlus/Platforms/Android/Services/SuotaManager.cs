@@ -100,6 +100,7 @@ namespace suota_pgp.Droid.Services
         /// <param name="fileName">Firmware filename.</param>
         public async void RunSuota(GoPlus device, string fileName)
         {
+            _logger.Log($"RunSuota start: device={device?.BtAddress} file={fileName}", Category.Info, Priority.None);
             bool locationOk = OperatingSystem.IsAndroidVersionAtLeast(31) || HasPermission(Android.Manifest.Permission.AccessFineLocation);
             bool storageOk = OperatingSystem.IsAndroidVersionAtLeast(33) || HasPermission(Android.Manifest.Permission.ReadExternalStorage);
             var locationStatus = locationOk ? Microsoft.Maui.ApplicationModel.PermissionStatus.Granted : Microsoft.Maui.ApplicationModel.PermissionStatus.Denied;
@@ -159,7 +160,8 @@ namespace suota_pgp.Droid.Services
             }
             catch (Exception e)
             {
-                _logger.Log($"Error {e.Message}", Category.Exception, Priority.High);
+                _logger.Log($"Error {e}", Category.Exception, Priority.High);
+                _notifyManager.ShowShortToast("SUOTA error: " + e.Message);
                 CancelRequested = true;
                 IsSuotaActive = false;
             }

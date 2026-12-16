@@ -1,4 +1,4 @@
-﻿using Prism.Events;
+using Prism.Events;
 using Prism.Mvvm;
 using Prism.Navigation;
 using suota_pgp.Model;
@@ -41,6 +41,7 @@ namespace suota_pgp
 
         private void OnProgressUpdate(Progress progress)
         {
+            Android.Util.Log.Info("SUOTA_APP", $"Progress: pct={progress.Percentage} complete={progress.IsComplete} status={progress.Status}");
             if (progress.IsComplete)
             {
                 Progress = 1.0;

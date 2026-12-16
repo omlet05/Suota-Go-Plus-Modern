@@ -1,4 +1,4 @@
-﻿using Prism.Commands;
+using Prism.Commands;
 using Prism.Events;
 using Prism.Navigation;
 using suota_pgp.Model;
@@ -157,6 +157,7 @@ namespace suota_pgp
         {
             ClearDevices();
             List<GoPlus> pgpList = _bleManager.GetBondedDevices();
+            Android.Util.Log.Info("SUOTA_APP", $"GetPairedPgp: {pgpList?.Count ?? -1} bonded devices");
             foreach (GoPlus pgp in pgpList)
             {
                 Devices.Add(pgp);
@@ -177,7 +178,7 @@ namespace suota_pgp
         {
             ClearFiles();
             var files = await _fileManager.GetFirmwareFileNames();
-
+            Android.Util.Log.Info("SUOTA_APP", $"RefreshFirmwares: {(files == null ? "null" : files.Count.ToString())} files, state={AppState} err={ErrorState}");
             if (files != null)
             {
                 foreach (var fileName in files)
@@ -198,6 +199,7 @@ namespace suota_pgp
         /// </summary>
         private void BeginSuota()
         {
+            Android.Util.Log.Info("SUOTA_APP", $"BeginSuota: device={SelectedDevice?.BtAddress} file={SelectedFileName?.Name} state={AppState} err={ErrorState}");
             _suotaManager.RunSuota(SelectedDevice, SelectedFileName.Name);
             _navigationService.NavigateAsync("SuotaView");
         }
