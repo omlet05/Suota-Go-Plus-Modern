@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="launcher_background">#FFFFFF</color>
-    <color name="colorPrimary">#cc0000</color>
-    <color name="colorPrimaryDark">#cc0000</color>
-    <color name="colorAccent">#FF4081</color>
-    <color name="ListViewSelected">#FFCCCC</color>
-    <color name="ListViewHighlighted">#E6E6E6</color>
-</resources>

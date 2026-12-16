@@ -1,0 +1,248 @@
+// Minimal Prism-compatible shim (Prism.* namespaces) so the original
+// Xamarin.Forms/Prism code compiles unchanged on .NET MAUI without the
+// (EOL) Prism.Forms packages. Only the surface used by this app is implemented.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.ApplicationModel;
+
+namespace Prism.Logging
+{
+    public enum Category { Debug, Info, Warn, Exception }
+    public enum Priority { None, Low, Medium, High }
+    public interface ILoggerFacade { void Log(string message, Category category, Priority priority); }
+    public class DebugLogger : ILoggerFacade
+    {
+        public void Log(string message, Category category, Priority priority)
+            => System.Diagnostics.Debug.WriteLine($"[{category}/{priority}] {message}");
+    }
+}
+
+namespace Prism.Mvvm
+{
+    public abstract class BindableBase : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler PropertyChanged;
+        protected virtual bool SetProperty<T>(ref T storage, T value,
+            [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(storage, value)) return false;
+            storage = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            return true;
+        }
+        protected void RaisePropertyChanged(string propertyName)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+
+namespace Prism.Commands
+{
+    public class DelegateCommand : ICommand
+    {
+        private readonly Action _execute;
+        private readonly Func<bool> _canExecute;
+        public DelegateCommand(Action execute) : this(execute, null) { }
+        public DelegateCommand(Action execute, Func<bool> canExecute)
+        { _execute = execute ?? throw new ArgumentNullException(nameof(execute)); _canExecute = canExecute; }
+        public event EventHandler CanExecuteChanged;
+        public bool CanExecute(object parameter) => _canExecute?.Invoke() ?? true;
+        public void Execute(object parameter) => _execute();
+        public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+    }
+}
+
+namespace Prism.Events
+{
+    public enum ThreadOption { PublisherThread, UIThread, BackgroundThread }
+
+    public class PubSubEvent
+    {
+        private event Action Handlers;
+        public virtual void Subscribe(Action action, ThreadOption threadOption = ThreadOption.PublisherThread, bool keepSubscriberReferenceAlive = false)
+            => Handlers += action;
+        public virtual void Publish()
+            => MainThread.BeginInvokeOnMainThread(() => Handlers?.Invoke());
+    }
+
+    public class PubSubEvent<TPayload>
+    {
+        private event Action<TPayload> Handlers;
+        public virtual void Subscribe(Action<TPayload> action, ThreadOption threadOption = ThreadOption.PublisherThread, bool keepSubscriberReferenceAlive = false)
+            => Handlers += action;
+        public virtual void Publish(TPayload payload)
+            => MainThread.BeginInvokeOnMainThread(() => Handlers?.Invoke(payload));
+    }
+
+    public interface IEventAggregator { TEventType GetEvent<TEventType>() where TEventType : new(); }
+
+    public class EventAggregator : IEventAggregator
+    {
+        private readonly Dictionary<Type, object> _events = new Dictionary<Type, object>();
+        public TEventType GetEvent<TEventType>() where TEventType : new()
+        {
+            if (!_events.TryGetValue(typeof(TEventType), out var e))
+            {
+                e = new TEventType();
+                _events[typeof(TEventType)] = e;
+            }
+            return (TEventType)e;
+        }
+    }
+}
+
+namespace Prism.Navigation
+{
+    public interface INavigationParameters : IEnumerable<KeyValuePair<string, object>> { }
+
+    public class NavigationParameters : Dictionary<string, object>, INavigationParameters { }
+
+    public interface INavigationAware
+    {
+        void OnNavigatedFrom(INavigationParameters parameters);
+        void OnNavigatedTo(INavigationParameters parameters);
+    }
+
+    public interface INavigatingAware
+    {
+        void OnNavigatingTo(INavigationParameters parameters);
+    }
+
+    public interface INavigationService
+    {
+        Task NavigateAsync(string name);
+        Task GoBackAsync(INavigationParameters parameters = null);
+    }
+
+    public class NavigationService : INavigationService
+    {
+        private readonly Prism.Ioc.MiniContainer _container;
+        public NavigationService(Prism.Ioc.MiniContainer container) { _container = container; }
+
+        public async Task NavigateAsync(string name)
+        {
+            var parts = name.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            Page root = null;
+            foreach (var part in parts)
+            {
+                var page = _container.ResolvePage(part);
+                if (root == null) root = page;
+                else if (root is NavigationPage nav) await nav.PushAsync(page);
+                else root = new NavigationPage(root) { /* then push below */ };
+            }
+            // handle "NavigationPage/MainPage": wrap in NavigationPage
+            if (parts.Length > 1 && parts[0] == nameof(NavigationPage))
+            {
+                var inner = _container.ResolvePage(parts[1]);
+                root = new NavigationPage(inner);
+            }
+            if (Application.Current != null)
+                Application.Current.MainPage = root;
+        }
+
+        public async Task GoBackAsync(INavigationParameters parameters = null)
+        {
+            if (Application.Current?.MainPage?.Navigation?.NavigationStack.Count > 1)
+                await Application.Current.MainPage.Navigation.PopAsync();
+        }
+    }
+}
+
+namespace Prism.Ioc
+{
+    public interface IContainerRegistry
+    {
+        void RegisterSingleton<TService, TImpl>() where TImpl : class, TService;
+        void RegisterInstance<TService>(TService instance);
+        void RegisterForNavigation<T>() where T : Page;
+    }
+
+    public interface IContainerExtension { T Resolve<T>(); }
+
+    public class MiniContainer : IContainerRegistry, IContainerExtension
+    {
+        private readonly Dictionary<Type, Func<object>> _singletons = new Dictionary<Type, Func<object>>();
+        private readonly Dictionary<Type, object> _instances = new Dictionary<Type, object>();
+        private readonly Dictionary<string, Type> _pages = new Dictionary<string, Type>();
+
+        public void RegisterSingleton<TService, TImpl>() where TImpl : class, TService
+            => _singletons[typeof(TService)] = () => Resolve(typeof(TImpl));
+        public void RegisterInstance<TService>(TService instance) => _instances[typeof(TService)] = instance;
+        public void RegisterForNavigation<T>() where T : Page => _pages[typeof(T).Name] = typeof(T);
+
+        public T Resolve<T>() => (T)Resolve(typeof(T));
+
+        public object Resolve(Type type)
+        {
+            if (_instances.TryGetValue(type, out var inst)) return inst;
+            if (_singletons.TryGetValue(type, out var factory)) return factory();
+            // concrete class: construct with constructor injection
+            var impl = type.IsInterface || type.IsAbstract ? throw new InvalidOperationException($"No registration for {type}") : type;
+            var ctor = impl.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
+            var args = ctor.GetParameters().Select(p => Resolve(p.ParameterType)).ToArray();
+            var obj = ctor.Invoke(args);
+            if (_singletons.ContainsKey(impl)) _instances[impl] = obj; // cache singleton impl
+            return obj;
+        }
+
+        public Page ResolvePage(string name)
+        {
+            if (!_pages.TryGetValue(name, out var pageType))
+                throw new InvalidOperationException($"Page not registered: {name}");
+            var page = (Page)Activator.CreateInstance(pageType);
+            // ViewModelLocator convention: ConnectView -> ConnectViewModel
+            var vmName = pageType.Name.EndsWith("View") ? pageType.Name + "Model" : null;
+            if (vmName != null)
+            {
+                var vmType = pageType.Namespace == null ? null : Type.GetType($"{pageType.Namespace}.{vmName}, {pageType.Assembly.FullName}");
+                if (vmType != null) page.BindingContext = Resolve(vmType);
+            }
+            (page.BindingContext as Prism.Navigation.INavigatingAware)?.OnNavigatingTo(new Prism.Navigation.NavigationParameters());
+            (page.BindingContext as Prism.Navigation.INavigationAware)?.OnNavigatedTo(new Prism.Navigation.NavigationParameters());
+            (page as Prism.Navigation.INavigatingAware)?.OnNavigatingTo(new Prism.Navigation.NavigationParameters());
+            return page;
+        }
+    }
+}
+
+namespace Prism
+{
+    public interface IPlatformInitializer
+    {
+        void RegisterTypes(Prism.Ioc.IContainerRegistry containerRegistry);
+    }
+
+    public abstract class PrismApplication : Application
+    {
+        public Prism.Ioc.IContainerExtension Container { get; }
+        public Prism.Navigation.INavigationService NavigationService { get; }
+
+        protected PrismApplication(IPlatformInitializer initializer = null)
+        {
+            var container = new Prism.Ioc.MiniContainer();
+            container.RegisterInstance<Prism.Events.IEventAggregator>(new Prism.Events.EventAggregator());
+            RegisterTypes(container);
+            initializer?.RegisterTypes(container);
+            var nav = new Prism.Navigation.NavigationService(container);
+            container.RegisterInstance<Prism.Navigation.INavigationService>(nav);
+            Container = container;
+            NavigationService = nav;
+            OnInitialized();
+        }
+
+        protected virtual void RegisterTypes(Prism.Ioc.IContainerRegistry containerRegistry) { }
+        protected virtual void OnInitialized() { }
+    }
+}
+
+namespace Prism.Unity
+{
+    // marker so that `using Prism.Unity;` keeps compiling
+    internal static class UnityNamespaceMarker { }
+}
