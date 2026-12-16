@@ -40,5 +40,12 @@ dotnet publish SuotaGoPlus -c Release -f net11.0-android \
 ```
 Signed release APKs are attached to the [GitHub releases](https://github.com/omlet05/Suota-Go-Plus-Modern/releases).
 
+### Install on Android 17 (API 37)
+- Use **adb over WiFi** (much more reliable than USB): on the phone enable *Wireless debugging*, then `adb pair <ip:port> <code>` and `adb connect <ip:port>`.
+- Install from `/data/local/tmp` (on API 37 `pm install` from `/sdcard` is blocked by FUSE):
+  `adb push com.coderjesus.suota_pgp-Signed.apk /data/local/tmp/ && adb shell pm install -r /data/local/tmp/com.coderjesus.suota_pgp-Signed.apk`
+- If the security scan disables the app right after install (sideloaded BLE apps can be flagged HARMFUL): `adb shell pm enable com.coderjesus.suota_pgp`
+- Put `patch.img` in `Android/data/com.coderjesus.suota_pgp/files/SuotaPgp/` on the phone (no storage permission needed on API 33+).
+
 ## Credits
 All credit for the original application goes to **[Jesus805](https://github.com/Jesus805)**.
