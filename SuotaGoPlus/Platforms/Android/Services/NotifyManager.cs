@@ -10,7 +10,7 @@ namespace suota_pgp.Droid.Services
         {
         }
 
-        private static Android.Content.Context Ctx => Platform.CurrentActivity ?? Android.App.Application.Context;
+        private static Android.Content.Context Ctx => Droid.MainActivity.Instance ?? Android.App.Application.Context;
 
         /// <summary>
         /// Show a long duration toast notification.

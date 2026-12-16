@@ -100,8 +100,10 @@ namespace suota_pgp.Droid.Services
         /// <param name="fileName">Firmware filename.</param>
         public async void RunSuota(GoPlus device, string fileName)
         {
-            var locationStatus = await CheckPerm<Microsoft.Maui.ApplicationModel.Permissions.LocationWhenInUse>();
-            var storageStatus = await CheckPerm<Microsoft.Maui.ApplicationModel.Permissions.StorageWrite>();
+            bool locationOk = OperatingSystem.IsAndroidVersionAtLeast(31) || HasPermission(Android.Manifest.Permission.AccessFineLocation);
+            bool storageOk = OperatingSystem.IsAndroidVersionAtLeast(33) || HasPermission(Android.Manifest.Permission.ReadExternalStorage);
+            var locationStatus = locationOk ? Microsoft.Maui.ApplicationModel.PermissionStatus.Granted : Microsoft.Maui.ApplicationModel.PermissionStatus.Denied;
+            var storageStatus = storageOk ? Microsoft.Maui.ApplicationModel.PermissionStatus.Granted : Microsoft.Maui.ApplicationModel.PermissionStatus.Denied;
 
             if (locationStatus != Microsoft.Maui.ApplicationModel.PermissionStatus.Granted &&
                 storageStatus != Microsoft.Maui.ApplicationModel.PermissionStatus.Granted)
@@ -527,10 +529,10 @@ namespace suota_pgp.Droid.Services
 
         #endregion
     
-        private static async System.Threading.Tasks.Task<Microsoft.Maui.ApplicationModel.PermissionStatus> CheckPerm<T>() where T : Microsoft.Maui.ApplicationModel.Permissions.BasePermission, new()
+        private static bool HasPermission(string permission)
         {
-            try { return await Microsoft.Maui.ApplicationModel.Permissions.CheckStatusAsync<T>(); }
-            catch { return Microsoft.Maui.ApplicationModel.PermissionStatus.Granted; }
+            try { return AndroidX.Core.Content.ContextCompat.CheckSelfPermission(Android.App.Application.Context, permission) == Android.Content.PM.Permission.Granted; }
+            catch { return true; }
         }
 }
 }
