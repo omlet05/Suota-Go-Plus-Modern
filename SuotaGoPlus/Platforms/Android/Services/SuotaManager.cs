@@ -148,11 +148,31 @@ namespace suota_pgp.Droid.Services
 
                 _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(_progressPercent++, "Enabling SUOTA on Go+"));
                 _logger.Log("Enabling SUOTA on Go+", Category.Info, Priority.None);
-                await _bleManager.WriteCharacteristic(device,
-                                                      Constants.GoPlusUpdateRequestUuid,
-                                                      Constants.EnableSuota);
-
                 IsSuotaActive = true;
+                // The Go+ reboots into SUOTA mode right after receiving this command,
+                // often BEFORE the GATT write response reaches the phone. On stacks with
+                // a long link-supervision timeout (Pixel/Broadcom, newer Android) the
+                // write then stays pending for ~30s and finally throws when the link
+                // drops - aborting SUOTA even though the Go+ did reboot as expected.
+                // So never wait more than a few seconds for this specific write.
+                var enableWrite = _bleManager.WriteCharacteristic(device,
+                                                                  Constants.GoPlusUpdateRequestUuid,
+                                                                  Constants.EnableSuota);
+                var firstDone = await Task.WhenAny(enableWrite, Task.Delay(8000));
+                if (firstDone == enableWrite)
+                {
+                    // Finished (or failed fast) inside the window: await it to surface
+                    // genuine immediate errors (characteristic missing, not connected).
+                    await enableWrite;
+                }
+                else
+                {
+                    _logger.Log("Enable SUOTA write still pending after 8s: Go+ is rebooting into SUOTA mode (expected). Disconnecting and rescanning.", Category.Info, Priority.None);
+                    try { _bleManager.DisconnectDevice(device); } catch { }
+                    // Observe any late failure of the abandoned write so it can never crash the process.
+                    _ = enableWrite.ContinueWith(t => { var ignored = t.Exception; },
+                        TaskContinuationOptions.OnlyOnFaulted);
+                }
 
                 _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(_progressPercent++, "Go+ Automatically disconnected, rescanning"));
                 _logger.Log("Go+ Automatically disconnected, rescanning", Category.Info, Priority.None);
