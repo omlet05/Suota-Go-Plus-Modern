@@ -53,5 +53,11 @@ Signed release APKs are attached to the [GitHub releases](https://github.com/oml
 - **Android 17 beta (Pixel 10 Pro XL / Broadcom controller)**: the patched Go+ does not accept LE connections from this phone (the stack initiates with a random RPA address and the controller firmware watchdog-crashes ~10s after each connect attempt). On such devices, do the **key extraction on an older Android phone** (verified working on a Redmi Note 7 / Android 12). The SUOTA patch itself works on both.
 - If the Bluetooth stack restarts while pairing/connecting (you'll see "bluetooth turned off/on"), just retry - the app re-issues the operation automatically.
 
-## Credits
-All credit for the original application goes to **[Jesus805](https://github.com/Jesus805)**.
+## Credits & thanks
+- **[Jesus805](https://github.com/Jesus805)** — original Suota-Go-Plus app (SUOTA patch, key extraction, restore) and the DA14580 extractor firmware in `Firmware/`.
+- **[jackspence7](https://github.com/jackspence7)** — Suota-Go-Plus-Modern (timing fixes for newer Android).
+- **[tinyhack](https://tinyhack.com/2018/11/21/reverse-engineering-pokemon-go-plus/)** — original Pokémon GO Plus reverse engineering.
+- **[omlet05](https://github.com/omlet05)** — this fork: .NET MAUI migration, Android 17 (API 37) support, in-app log panel, robustness fixes.
+
+## AI assistance & testing
+This fork was developed **with AI assistance (Mistral Vibe)**. It was tested end-to-end on **two phones** — a **Google Pixel 10 Pro XL (Android 17 beta)** and a **Redmi Note 7 (Android 12)** — and with a **real Pokémon GO Plus** device: SUOTA patch (patch.img), Device Key + Blob extraction, and firmware restore were all verified working on real hardware.
