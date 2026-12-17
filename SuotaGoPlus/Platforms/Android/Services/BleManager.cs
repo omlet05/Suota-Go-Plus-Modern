@@ -390,22 +390,42 @@ namespace suota_pgp.Droid.Services
                 await Task.Delay(Constants.DelayMS);
             }
 
-            ICharacteristic characteristic;
+            ICharacteristic characteristic = null;
 
             if (_charCache.ContainsKey(charUuid))
             {
                 characteristic = _charCache[charUuid];
             }
-            else
+
+            Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
+
+            for (int attempt = 0; attempt < Constants.RetryCount && characteristic == null; attempt++)
             {
-                Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
-
-                IService service = await pgp.GetServiceAsync(serviceUuid);
-
-                characteristic = await service.GetCharacteristicAsync(charUuid);
-
-                _charCache[charUuid] = characteristic;
+                try
+                {
+                    IService service = await pgp.GetServiceAsync(serviceUuid);
+                    if (service == null)
+                    {
+                        // force full discovery then look the service up again
+                        _logger.Log($"Service {serviceUuid} not found, discovering services (attempt {attempt + 1})", Category.Warn, Priority.None);
+                        var services = await pgp.GetServicesAsync();
+                        foreach (var sv in services)
+                            if (sv.Id == serviceUuid) { service = sv; break; }
+                    }
+                    if (service != null)
+                        characteristic = await service.GetCharacteristicAsync(charUuid);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Log($"Resolve characteristic {charUuid} failed (attempt {attempt + 1}): {ex.Message}", Category.Exception, Priority.High);
+                    await Task.Delay(Constants.DelayMS);
+                }
             }
+
+            if (characteristic == null)
+                throw new Exception($"Characteristic {charUuid} not found on device");
+
+            _charCache[charUuid] = characteristic;
 
             if (!characteristic.CanWrite)
             {
@@ -424,10 +444,25 @@ namespace suota_pgp.Droid.Services
                         return;
                     else
                     {
+                        _charCache.Remove(charUuid); // evict stale characteristic
                         if (i < Constants.RetryCount - 1)
                         {
                             _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress($"Write to characteristic unsuccessful, trying again."));
                             _logger.Log($"Write to characteristic unsuccessful, trying again.", Category.Exception, Priority.High);
+                            // re-resolve characteristic for next attempt
+                            try
+                            {
+                                Guid svcUuid2 = Constants.Char2ServiceMap[charUuid];
+                                var svc2 = await pgp.GetServiceAsync(svcUuid2);
+                                if (svc2 != null)
+                                {
+                                    characteristic = await svc2.GetCharacteristicAsync(charUuid);
+                                    if (characteristic != null) _charCache[charUuid] = characteristic;
+                                }
+                            }
+                            catch { }
+                            if (characteristic == null)
+                                throw new Exception("characteristic lost");
                         }
                     }
                 }
