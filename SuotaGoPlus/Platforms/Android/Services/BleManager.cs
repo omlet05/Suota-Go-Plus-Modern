@@ -75,10 +75,17 @@ namespace suota_pgp.Droid.Services
             _devicesFound.Clear();
             List<IDevice> devices = new List<IDevice>(_adapter.GetSystemConnectedOrPairedDevices());
             List<GoPlus> pgpList = new List<GoPlus>();
+            foreach (var d in devices)
+                _logger.Log($"system device: name={d.Name ?? "<null>"} addr={d.Id}", Category.Info, Priority.None);
+            var nativeBonded = Android.Bluetooth.BluetoothAdapter.DefaultAdapter?.BondedDevices;
+            _logger.Log($"native bonded count={nativeBonded?.Count ?? -1}", Category.Info, Priority.None);
+            if (nativeBonded != null)
+                foreach (var nd in nativeBonded)
+                    _logger.Log($"native bonded: name={nd.Name ?? "<null>"} addr={nd.Address} state={nd.BondState}", Category.Info, Priority.None);
 
             foreach (var device in devices)
             {
-                if (device.Name == Constants.GoPlusName)
+                if (device.Name != null && device.Name.StartsWith(Constants.GoPlusName, StringComparison.Ordinal))
                 {
                     var androidDev = (Android.Bluetooth.BluetoothDevice)device.NativeDevice;
                     GoPlus pgp = new GoPlus()
@@ -603,7 +610,7 @@ namespace suota_pgp.Droid.Services
                 }
                 else if (record.Type == AdvertisementRecordType.UuidsComplete16Bit)
                 {
-                    if (string.Compare(Constants.GoPlusName, androidDev.Name) == 0)
+                    if (androidDev.Name != null && androidDev.Name.StartsWith(Constants.GoPlusName, StringComparison.Ordinal))
                     {
                         if (record.Data != null &&
                             record.Data.Length > 1 && 
