@@ -252,24 +252,28 @@ namespace suota_pgp.Droid.Services
                     }
                     if (state == stateOn && !createBondIssued && !IsBonded(device))
                     {
-                        _logger.Log("EnsureBonded: calling createBond()...", Category.Info, Priority.None);
+                        // IMPORTANT: createBond(TRANSPORT_LE). With transport AUTO the stack
+                        // first tries a BR/EDR (classic) page for this LE-only device ->
+                        // PAGE_TIMEOUT (0x04) -> silent bond failure on Android 17.
+                        const int transportLe = 2; // BluetoothDevice.TRANSPORT_LE
+                        _logger.Log("EnsureBonded: calling createBond(TRANSPORT_LE)...", Category.Info, Priority.None);
                         try
                         {
-                            bool ok = native.CreateBond();
-                            _logger.Log("EnsureBonded: createBond() returned " + ok, Category.Info, Priority.None);
+                            var mi = native.Class.GetMethod("createBond", new Java.Lang.Class[] { Java.Lang.Integer.Type });
+                            var res = mi?.Invoke(native, new Java.Lang.Object[] { Java.Lang.Integer.ValueOf(transportLe) });
+                            _logger.Log("EnsureBonded: createBond(LE) returned " + res, Category.Info, Priority.None);
                         }
                         catch (Exception ex)
                         {
-                            _logger.Log("EnsureBonded: createBond() threw, trying reflection: " + ex.Message, Category.Warn, Priority.None);
+                            _logger.Log("EnsureBonded: createBond(LE) reflection failed (" + ex.Message + "), trying public CreateBond()", Category.Warn, Priority.None);
                             try
                             {
-                                var mi = native.Class.GetMethod("createBond", (Java.Lang.Class[])null);
-                                var res = mi?.Invoke(native);
-                                _logger.Log("EnsureBonded: reflection createBond returned " + res, Category.Info, Priority.None);
+                                bool ok = native.CreateBond();
+                                _logger.Log("EnsureBonded: CreateBond() returned " + ok, Category.Info, Priority.None);
                             }
                             catch (Exception ex2)
                             {
-                                _logger.Log("EnsureBonded: reflection createBond failed: " + ex2.Message, Category.Exception, Priority.High);
+                                _logger.Log("EnsureBonded: CreateBond() failed: " + ex2.Message, Category.Exception, Priority.High);
                             }
                         }
                         createBondIssued = true;

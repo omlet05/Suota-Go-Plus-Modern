@@ -157,7 +157,7 @@ namespace suota_pgp
 
         private bool PairCanExecute()
         {
-            return AppState == AppState.Idle &&
+            return (AppState == AppState.Idle || AppState == AppState.Scanning) &&
                    !ErrorState.HasFlag(ErrorState.BluetoothDisabled) &&
                    SelectedDevice != null;
         }
