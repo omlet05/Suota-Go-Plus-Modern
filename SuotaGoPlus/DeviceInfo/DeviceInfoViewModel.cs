@@ -1,4 +1,4 @@
-﻿using Prism.Commands;
+using Prism.Commands;
 using Prism.Events;
 using suota_pgp.Model;
 using suota_pgp.Services;
@@ -196,6 +196,10 @@ namespace suota_pgp
         {
             if (AppState == AppState.Scanning && pgp != null)
             {
+                // same physical device advertises repeatedly: keep one entry per MAC
+                foreach (var d in Devices)
+                    if (string.Equals(d.BtAddress, pgp.BtAddress, System.StringComparison.OrdinalIgnoreCase))
+                        return;
                 Devices.Add(pgp);
             }
         }
