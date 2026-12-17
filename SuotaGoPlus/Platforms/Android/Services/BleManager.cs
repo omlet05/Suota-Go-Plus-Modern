@@ -179,6 +179,37 @@ namespace suota_pgp.Droid.Services
             return result;
         }
 
+        private async Task<ICharacteristic> ResolveCharacteristic(IDevice pgp, Guid charUuid)
+        {
+            if (_charCache.TryGetValue(charUuid, out var cached)) return cached;
+            Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
+            for (int attempt = 0; attempt < Constants.RetryCount; attempt++)
+            {
+                try
+                {
+                    IService service = await pgp.GetServiceAsync(serviceUuid);
+                    if (service == null)
+                    {
+                        _logger.Log($"Service {serviceUuid} not found, discovering (attempt {attempt + 1})", Category.Warn, Priority.None);
+                        var services = await pgp.GetServicesAsync();
+                        foreach (var sv in services)
+                            if (sv.Id == serviceUuid) { service = sv; break; }
+                    }
+                    if (service != null)
+                    {
+                        var ch = await service.GetCharacteristicAsync(charUuid);
+                        if (ch != null) { _charCache[charUuid] = ch; return ch; }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.Log($"Resolve {charUuid} failed (attempt {attempt + 1}): {ex.Message}", Category.Exception, Priority.High);
+                }
+                await Task.Delay(Constants.DelayMS);
+            }
+            return null;
+        }
+
         private static Guid MacToDeviceId(string mac)
         {
             // Plugin.BLE derives IDevice.Id as 00000000-0000-0000-0000-<mac bytes>
@@ -390,42 +421,10 @@ namespace suota_pgp.Droid.Services
                 await Task.Delay(Constants.DelayMS);
             }
 
-            ICharacteristic characteristic = null;
-
-            if (_charCache.ContainsKey(charUuid))
-            {
-                characteristic = _charCache[charUuid];
-            }
-
-            Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
-
-            for (int attempt = 0; attempt < Constants.RetryCount && characteristic == null; attempt++)
-            {
-                try
-                {
-                    IService service = await pgp.GetServiceAsync(serviceUuid);
-                    if (service == null)
-                    {
-                        // force full discovery then look the service up again
-                        _logger.Log($"Service {serviceUuid} not found, discovering services (attempt {attempt + 1})", Category.Warn, Priority.None);
-                        var services = await pgp.GetServicesAsync();
-                        foreach (var sv in services)
-                            if (sv.Id == serviceUuid) { service = sv; break; }
-                    }
-                    if (service != null)
-                        characteristic = await service.GetCharacteristicAsync(charUuid);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Log($"Resolve characteristic {charUuid} failed (attempt {attempt + 1}): {ex.Message}", Category.Exception, Priority.High);
-                    await Task.Delay(Constants.DelayMS);
-                }
-            }
+            ICharacteristic characteristic = await ResolveCharacteristic(pgp, charUuid);
 
             if (characteristic == null)
                 throw new Exception($"Characteristic {charUuid} not found on device");
-
-            _charCache[charUuid] = characteristic;
 
             if (!characteristic.CanWrite)
             {
@@ -571,20 +570,9 @@ namespace suota_pgp.Droid.Services
             // Wait a delay first
             await Task.Delay(1000);
 
-            if (_charCache.ContainsKey(charUuid))
-            {
-                characteristic = _charCache[charUuid];
-            }
-            else
-            {
-                Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
-
-                IService service = await pgp.GetServiceAsync(serviceUuid);
-
-                characteristic = await service.GetCharacteristicAsync(charUuid);
-
-                _charCache[charUuid] = characteristic;
-            }
+            characteristic = await ResolveCharacteristic(pgp, charUuid);
+            if (characteristic == null)
+                throw new Exception($"Characteristic {charUuid} not found on device");
 
             _registeredNotifyChar.Add(characteristic);
 
