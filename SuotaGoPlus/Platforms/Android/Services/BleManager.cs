@@ -274,6 +274,31 @@ namespace suota_pgp.Droid.Services
 
             IDevice native = EnsureDevice(device);
 
+            // Make sure the device is bonded (SUOTA unpairs the Go+ at the end, and the
+            // patched extractor device is often not paired yet) — otherwise connecting
+            // just triggers a pairing attempt and hangs.
+            try
+            {
+                var androidDev = (Android.Bluetooth.BluetoothDevice)native.NativeDevice;
+                if (androidDev.BondState.ToString() != "Bonded")
+                {
+                    _logger.Log($"Device not bonded (state={androidDev.BondState}), creating bond...", Category.Info, Priority.None);
+                    androidDev.CreateBond();
+                    bool bonded = false;
+                    for (int i = 0; i < 30 && !bonded; i++)
+                    {
+                        await Task.Delay(500);
+                        var bs = androidDev.BondState.ToString();
+                        _logger.Log($"Bond state -> {bs}", Category.Info, Priority.None);
+                        if (bs == "Bonded") bonded = true;
+                        else if (bs == "None") break;
+                    }
+                    if (!bonded)
+                        _logger.Log("Bonding did not complete in 15s, trying to connect anyway", Category.Warn, Priority.None);
+                }
+            }
+            catch (Exception bex) { _logger.Log($"Bond check failed: {bex.Message}", Category.Warn, Priority.None); }
+
             // There should only be one connection at a time.
             foreach (IDevice connectedDevice in _adapter.ConnectedDevices)
             {
@@ -295,7 +320,8 @@ namespace suota_pgp.Droid.Services
                     // Connect via known-device id so Plugin.BLE creates a FRESH IDevice:
                     // after the Go+ reboots into SUOTA mode its GATT table changes (adds fef5),
                     // and reusing a cached IDevice would keep the old (stale) service list.
-                    IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress));
+                    var cts = new System.Threading.CancellationTokenSource(30000);
+                    IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress), new Plugin.BLE.Abstractions.ConnectParameters(), cts.Token);
                     _devicesFound[device] = fresh;
                     native = fresh;
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
