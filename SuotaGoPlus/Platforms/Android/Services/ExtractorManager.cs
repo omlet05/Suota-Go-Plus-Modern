@@ -44,6 +44,13 @@ namespace suota_pgp.Droid.Services
                 throw new ArgumentNullException("device");
             }
 
+            if (_stateManager.State == AppState.Scanning)
+            {
+                _logger.Log("Extract: stopping scan first...", Category.Info, Priority.None);
+                _bleManager.StopScan();
+                await Task.Delay(1000);
+            }
+
             if (_stateManager.State != AppState.Idle)
                 return;
 

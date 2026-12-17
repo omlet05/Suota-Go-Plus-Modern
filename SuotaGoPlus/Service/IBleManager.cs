@@ -9,6 +9,8 @@ namespace suota_pgp.Services
     {
         Task ConnectDevice(GoPlus device);
         Task DisconnectDevice(GoPlus device);
+        bool IsBonded(GoPlus device);
+        Task<bool> EnsureBondedAsync(GoPlus device, int timeoutMs = 90000);
         List<GoPlus> GetBondedDevices();
         Task NotifyRegister(GoPlus device, Guid characteristic);
         Task NotifyUnregister(GoPlus device, Guid characteristic);

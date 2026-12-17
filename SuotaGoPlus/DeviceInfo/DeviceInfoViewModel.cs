@@ -12,6 +12,8 @@ namespace suota_pgp
         private IBleManager _bleManager;
         private IExtractorManager _extractManager;
         private IFileManager _fileService;
+        private INotifyManager _notifyManager;
+        private IStateManager _stateManager;
 
         private bool _isScanning;
         public bool IsScanning
@@ -33,6 +35,7 @@ namespace suota_pgp
                     SaveCommand.RaiseCanExecuteChanged();
                     ScanCommand.RaiseCanExecuteChanged();
                     StopScanCommand.RaiseCanExecuteChanged();
+                    PairCommand.RaiseCanExecuteChanged();
                 }
             }
         }
@@ -72,6 +75,8 @@ namespace suota_pgp
 
         public DelegateCommand GetDeviceInfoCommand { get; private set; }
 
+        public DelegateCommand PairCommand { get; private set; }
+
         public DelegateCommand RestoreCommand { get; private set; }
 
         public DelegateCommand SaveCommand { get; private set; }
@@ -84,16 +89,20 @@ namespace suota_pgp
                                    IBleManager bleService,
                                    IExtractorManager extractManager,
                                    IFileManager fileService,
+                                   INotifyManager notifyManager,
                                    IStateManager stateManager)
         {
             _aggregator = aggregator;
             _bleManager = bleService;
             _extractManager = extractManager;
             _fileService = fileService;
+            _notifyManager = notifyManager;
+            _stateManager = stateManager;
 
             Devices = new ObservableCollection<GoPlus>();
 
             GetDeviceInfoCommand = new DelegateCommand(GetDeviceInfo, GetDeviceInfoCanExecute);
+            PairCommand = new DelegateCommand(Pair, PairCanExecute);
             RestoreCommand = new DelegateCommand(Restore, RestoreCanExecute);
             SaveCommand = new DelegateCommand(Save, SaveCanExecute);
             ScanCommand = new DelegateCommand(Scan, ScanCanExecute);
@@ -118,6 +127,39 @@ namespace suota_pgp
         {
             await _extractManager.GetDeviceInfo(SelectedDevice);
             SaveCommand.RaiseCanExecuteChanged();
+        }
+
+        private async void Pair()
+        {
+            if (SelectedDevice == null)
+                return;
+            if (_stateManager.State == AppState.Scanning)
+            {
+                _bleManager.StopScan();
+                await System.Threading.Tasks.Task.Delay(1000);
+            }
+            if (_stateManager.State != AppState.Idle)
+                return;
+            _stateManager.State = AppState.Getting;
+            try
+            {
+                bool ok = await _bleManager.EnsureBondedAsync(SelectedDevice);
+                if (ok)
+                    _notifyManager.ShowShortToast("Paired with " + SelectedDevice.Name);
+                else
+                    _notifyManager.ShowDialogErrorBox("Pairing failed - check the logs panel and try again.");
+            }
+            finally
+            {
+                _stateManager.State = AppState.Idle;
+            }
+        }
+
+        private bool PairCanExecute()
+        {
+            return AppState == AppState.Idle &&
+                   !ErrorState.HasFlag(ErrorState.BluetoothDisabled) &&
+                   SelectedDevice != null;
         }
 
         private bool GetDeviceInfoCanExecute()

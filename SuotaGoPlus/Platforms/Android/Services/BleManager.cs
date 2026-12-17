@@ -161,6 +161,130 @@ namespace suota_pgp.Droid.Services
             mi.Invoke(androidDev, null);
         }
 
+        private Android.Bluetooth.BluetoothDevice GetNativeBluetoothDevice(GoPlus device)
+        {
+            if (device == null) return null;
+            if (_devicesFound.TryGetValue(device, out IDevice found) &&
+                found?.NativeDevice is Android.Bluetooth.BluetoothDevice cached)
+                return cached;
+            var adapter = Android.Bluetooth.BluetoothAdapter.DefaultAdapter;
+            if (adapter == null || string.IsNullOrEmpty(device.BtAddress)) return null;
+            return adapter.GetRemoteDevice(device.BtAddress);
+        }
+
+        /// <summary>
+        /// True when the system holds a bond (BOND_BONDED=12) for this device.
+        /// </summary>
+        public bool IsBonded(GoPlus device)
+        {
+            try
+            {
+                var nd = GetNativeBluetoothDevice(device);
+                return nd != null && Convert.ToInt32(nd.BondState) == BondReceiver.BondBonded;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// In-app pairing with a (patched) Go+: issues createBond() and waits for
+        /// BOND_BONDED. On Android 17 beta the BT stack can abort/restart mid-pairing
+        /// (HCI timeout), so whenever the adapter comes back ON we re-issue createBond.
+        /// A system pairing dialog, if any, is auto-confirmed (Just Works).
+        /// </summary>
+        public async Task<bool> EnsureBondedAsync(GoPlus device, int timeoutMs = 90000)
+        {
+            var native = GetNativeBluetoothDevice(device);
+            if (native == null)
+            {
+                _logger.Log("EnsureBonded: no native BluetoothDevice for " + (device?.BtAddress ?? "<null>"), Category.Warn, Priority.None);
+                return false;
+            }
+            if (IsBonded(device))
+            {
+                _logger.Log("EnsureBonded: already bonded to " + native.Address, Category.Info, Priority.None);
+                return true;
+            }
+
+            var ctx = Android.App.Application.Context;
+            var receiver = new BondReceiver
+            {
+                TargetMac = native.Address,
+                Log = m => _logger.Log(m, Category.Info, Priority.None)
+            };
+            var filter = new Android.Content.IntentFilter();
+            filter.AddAction(Android.Bluetooth.BluetoothDevice.ActionBondStateChanged);
+            filter.AddAction(Android.Bluetooth.BluetoothAdapter.ActionStateChanged);
+            filter.AddAction(Android.Bluetooth.BluetoothDevice.ActionPairingRequest);
+            if (OperatingSystem.IsAndroidVersionAtLeast(33))
+                ctx.RegisterReceiver(receiver, filter, Android.Content.ReceiverFlags.NotExported);
+            else
+                ctx.RegisterReceiver(receiver, filter);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool createBondIssued = false;
+            var adapter0 = Android.Bluetooth.BluetoothAdapter.DefaultAdapter;
+            int lastAdapterState = adapter0 == null ? 10 : Convert.ToInt32(adapter0.State); // STATE_OFF=10
+            const int stateOn = 12; // STATE_ON=12
+            _logger.Log($"EnsureBonded: pairing with {native.Address} (timeout {timeoutMs / 1000}s)...", Category.Info, Priority.None);
+            try
+            {
+                while (sw.ElapsedMilliseconds < timeoutMs)
+                {
+                    if (receiver.Bonded || IsBonded(device))
+                    {
+                        _logger.Log("EnsureBonded: BONDED to " + native.Address, Category.Info, Priority.None);
+                        return true;
+                    }
+                    if (receiver.BondFailed)
+                    {
+                        _logger.Log("EnsureBonded: bond failed (BOND_NONE), will retry", Category.Warn, Priority.None);
+                        receiver.BondFailed = false;
+                        createBondIssued = false;
+                    }
+                    var adapter = Android.Bluetooth.BluetoothAdapter.DefaultAdapter;
+                    int state = adapter == null ? 10 : Convert.ToInt32(adapter.State);
+                    if (state != lastAdapterState)
+                    {
+                        _logger.Log($"EnsureBonded: adapter state {lastAdapterState} -> {state} (stack restarted?)", Category.Info, Priority.None);
+                        lastAdapterState = state;
+                        if (state == stateOn)
+                            createBondIssued = false; // fresh stack: re-issue createBond
+                    }
+                    if (state == stateOn && !createBondIssued && !IsBonded(device))
+                    {
+                        _logger.Log("EnsureBonded: calling createBond()...", Category.Info, Priority.None);
+                        try
+                        {
+                            bool ok = native.CreateBond();
+                            _logger.Log("EnsureBonded: createBond() returned " + ok, Category.Info, Priority.None);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Log("EnsureBonded: createBond() threw, trying reflection: " + ex.Message, Category.Warn, Priority.None);
+                            try
+                            {
+                                var mi = native.Class.GetMethod("createBond", (Java.Lang.Class[])null);
+                                var res = mi?.Invoke(native);
+                                _logger.Log("EnsureBonded: reflection createBond returned " + res, Category.Info, Priority.None);
+                            }
+                            catch (Exception ex2)
+                            {
+                                _logger.Log("EnsureBonded: reflection createBond failed: " + ex2.Message, Category.Exception, Priority.High);
+                            }
+                        }
+                        createBondIssued = true;
+                    }
+                    await Task.Delay(500);
+                }
+                _logger.Log("EnsureBonded: TIMEOUT waiting for bond", Category.Warn, Priority.None);
+                return IsBonded(device);
+            }
+            finally
+            {
+                try { ctx.UnregisterReceiver(receiver); } catch { }
+            }
+        }
+
         private List<IDevice> NativeBondedIDevices()
         {
             var result = new List<IDevice>();
@@ -272,32 +396,27 @@ namespace suota_pgp.Droid.Services
                 throw new ArgumentNullException("device");
             }
 
+            // Stop scanning first: simultaneous LE scan + pairing can wedge the
+            // controller on some devices (HCI timeout -> BT stack restart).
+            if (_stateManager.State == AppState.Scanning)
+            {
+                _logger.Log("Stopping scan before connecting.", Category.Info, Priority.None);
+                StopScan();
+                await Task.Delay(1000);
+            }
+
             IDevice native = EnsureDevice(device);
 
-            // Make sure the device is bonded (SUOTA unpairs the Go+ at the end, and the
-            // patched extractor device is often not paired yet) — otherwise connecting
-            // just triggers a pairing attempt and hangs.
-            try
+            // The patched Go+ (key extractor) exposes encrypted characteristics only:
+            // a bond is required. Pair in-app if needed (SUOTA unpairs the Go+).
+            if (!IsBonded(device))
             {
-                var androidDev = (Android.Bluetooth.BluetoothDevice)native.NativeDevice;
-                if (androidDev.BondState.ToString() != "Bonded")
-                {
-                    _logger.Log($"Device not bonded (state={androidDev.BondState}), creating bond...", Category.Info, Priority.None);
-                    androidDev.CreateBond();
-                    bool bonded = false;
-                    for (int i = 0; i < 30 && !bonded; i++)
-                    {
-                        await Task.Delay(500);
-                        var bs = androidDev.BondState.ToString();
-                        _logger.Log($"Bond state -> {bs}", Category.Info, Priority.None);
-                        if (bs == "Bonded") bonded = true;
-                        else if (bs == "None") break;
-                    }
-                    if (!bonded)
-                        _logger.Log("Bonding did not complete in 15s, trying to connect anyway", Category.Warn, Priority.None);
-                }
+                _logger.Log("Device is not bonded - starting in-app pairing...", Category.Info, Priority.None);
+                bool bonded = await EnsureBondedAsync(device);
+                if (!bonded)
+                    throw new Exception("Pairing failed - could not bond with the device. Check the logs and try again.");
+                _logger.Log("Bond established, connecting...", Category.Info, Priority.None);
             }
-            catch (Exception bex) { _logger.Log($"Bond check failed: {bex.Message}", Category.Warn, Priority.None); }
 
             // There should only be one connection at a time.
             foreach (IDevice connectedDevice in _adapter.ConnectedDevices)
@@ -317,13 +436,22 @@ namespace suota_pgp.Droid.Services
             {
                 try
                 {
-                    // Connect via known-device id so Plugin.BLE creates a FRESH IDevice:
-                    // after the Go+ reboots into SUOTA mode its GATT table changes (adds fef5),
-                    // and reusing a cached IDevice would keep the old (stale) service list.
-                    var cts = new System.Threading.CancellationTokenSource(30000);
-                    IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress), new Plugin.BLE.Abstractions.ConnectParameters(), cts.Token);
-                    _devicesFound[device] = fresh;
-                    native = fresh;
+                    // Prefer connecting the scanned/cached IDevice directly (fresh after a scan,
+                    // so GATT discovery is current). Fall back to known-device connect (fresh IDevice
+                    // by id) if the device needs bonding (e.g. after SUOTA reboot).
+                    var cts = new System.Threading.CancellationTokenSource(20000);
+                    try
+                    {
+                        await _adapter.ConnectToDeviceAsync(native, new Plugin.BLE.Abstractions.ConnectParameters(), cts.Token);
+                    }
+                    catch
+                    {
+                        _logger.Log("Direct connect failed, trying known-device connect (may need pairing)...", Category.Warn, Priority.None);
+                        var cts2 = new System.Threading.CancellationTokenSource(30000);
+                        IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress), new Plugin.BLE.Abstractions.ConnectParameters(), cts2.Token);
+                        _devicesFound[device] = fresh;
+                        native = fresh;
+                    }
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 
                     // Small delay after connection before starting operations

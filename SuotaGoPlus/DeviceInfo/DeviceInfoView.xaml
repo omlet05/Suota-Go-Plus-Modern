@@ -85,17 +85,21 @@
                 </ListView.ItemTemplate>
             </ListView>
 
-            <Button Grid.Row="5"
+            <HorizontalStackLayout Grid.Row="5"
                     Grid.Column="0"
-                    Margin="10"
-                    Text="Get Device Info"
-                    Command="{Binding GetDeviceInfoCommand}"/>
+                    Grid.ColumnSpan="2"
+                    HorizontalOptions="Center">
+                <Button Margin="5"
+                        Text="Pair"
+                        Command="{Binding PairCommand}"/>
+                <Button Margin="5"
+                        Text="Get Device Info"
+                        Command="{Binding GetDeviceInfoCommand}"/>
+                <Button Margin="5"
+                        Text="Restore PGP"
+                        Command="{Binding RestoreCommand}"/>
+            </HorizontalStackLayout>
             
-            <Button Grid.Row="5"
-                    Grid.Column="1"
-                    Margin="10"
-                    Text="Restore PGP"
-                    Command="{Binding RestoreCommand}"/>
             
             <Grid Grid.Row="6"
                   Grid.Column="0"
