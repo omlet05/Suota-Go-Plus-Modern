@@ -13,8 +13,8 @@
 
     <ApplicationId>com.coderjesus.suota_pgp</ApplicationId>
     <ApplicationTitle>Suota Go+</ApplicationTitle>
-    <ApplicationVersion>12</ApplicationVersion>
-    <ApplicationDisplayVersion>2.0.12</ApplicationDisplayVersion>
+    <ApplicationVersion>13</ApplicationVersion>
+    <ApplicationDisplayVersion>2.0.13</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidEnableMultiDex>false</AndroidEnableMultiDex>

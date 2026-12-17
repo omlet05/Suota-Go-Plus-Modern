@@ -451,10 +451,22 @@ namespace suota_pgp.Droid.Services
                     catch
                     {
                         _logger.Log("Direct connect failed, trying known-device connect (may need pairing)...", Category.Warn, Priority.None);
-                        var cts2 = new System.Threading.CancellationTokenSource(30000);
-                        IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress), new Plugin.BLE.Abstractions.ConnectParameters(), cts2.Token);
-                        _devicesFound[device] = fresh;
-                        native = fresh;
+                        try
+                        {
+                            var cts2 = new System.Threading.CancellationTokenSource(30000);
+                            IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress), new Plugin.BLE.Abstractions.ConnectParameters(), cts2.Token);
+                            _devicesFound[device] = fresh;
+                            native = fresh;
+                        }
+                        catch
+                        {
+                            // Last resort: background/auto connection - uses a different
+                            // initiating procedure which some stacks handle better.
+                            _logger.Log("Known-device connect failed, trying autoConnect (background connection)...", Category.Warn, Priority.None);
+                            var cts3 = new System.Threading.CancellationTokenSource(30000);
+                            var autoParams = new Plugin.BLE.Abstractions.ConnectParameters(autoConnect: true);
+                            await _adapter.ConnectToDeviceAsync(native, autoParams, cts3.Token);
+                        }
                     }
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 

@@ -489,7 +489,11 @@ namespace suota_pgp.Droid.Services
                         _logger.Log("PGP Failed integrity, no biggie, we patched the image header", Category.Info, Priority.None);
                         _bleManager.NotifyUnregister(_suotaDevice, Constants.SpotaServStatusUuid);
                         _bleManager.DisconnectDevice(_suotaDevice);
-                        _bleManager.RemoveBond(_suotaDevice);
+                        // Keep the bond (do NOT RemoveBond): the patched Go+ keeps this
+                        // phone's IRK in its NVRAM and can then resolve the phone's RPA
+                        // (LE privacy) and accept connections - required on Android 17
+                        // beta (Pixel/Broadcom) where unbonded connects never complete.
+                        _logger.Log("Bond kept after patch so the patched Go+ can resolve this phone and accept connections.", Category.Info, Priority.None);
                         _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(100, "Finished", true));
                         _notifyManager.ShowDialogInfoBox("Update Complete. Please restart your Pokemon GO Plus if it doesn't show up");
                         ResetState();
