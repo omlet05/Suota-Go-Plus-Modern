@@ -7,7 +7,7 @@ namespace suota_pgp.Services
 {
     public interface IBleManager
     {
-        Task ConnectDevice(GoPlus device);
+        Task ConnectDevice(GoPlus device, bool ensureBond = false);
         Task DisconnectDevice(GoPlus device);
         bool IsBonded(GoPlus device);
         Task<bool> EnsureBondedAsync(GoPlus device, int timeoutMs = 90000);

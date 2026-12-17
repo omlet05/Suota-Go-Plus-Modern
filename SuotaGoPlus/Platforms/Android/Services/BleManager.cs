@@ -393,7 +393,7 @@ namespace suota_pgp.Droid.Services
         /// Connect to a Go+ device.
         /// </summary>
         /// <param name="device">Go+ to connect.</param>
-        public async Task ConnectDevice(GoPlus device)
+        public async Task ConnectDevice(GoPlus device, bool ensureBond = false)
         {
             if (device == null)
             {
@@ -411,9 +411,9 @@ namespace suota_pgp.Droid.Services
 
             IDevice native = EnsureDevice(device);
 
-            // The patched Go+ (key extractor) exposes encrypted characteristics only:
-            // a bond is required. Pair in-app if needed (SUOTA unpairs the Go+).
-            if (!IsBonded(device))
+            // Pair in-app when requested and not bonded yet (SUOTA unpairs the Go+;
+            // the patched extractor firmware may need an encrypted link).
+            if (ensureBond && !IsBonded(device))
             {
                 _logger.Log("Device is not bonded - starting in-app pairing...", Category.Info, Priority.None);
                 bool bonded = await EnsureBondedAsync(device);
@@ -674,7 +674,12 @@ namespace suota_pgp.Droid.Services
                     try
                     {
                         var (data, readResult) = await characteristic.ReadAsync();
+                        _logger.Log($"Read {charUuid}: status={readResult} len={data?.Length ?? -1}", Category.Debug, Priority.None);
                         if (readResult == 0) return data;
+                        // 5 = GATT_INSUFFICIENT_AUTHENTICATION, 15 = GATT_INSUFFICIENT_ENCRYPTION:
+                        // the characteristic needs an encrypted (bonded) link.
+                        if (readResult == 5 || readResult == 15)
+                            throw new Exception($"Characteristic {charUuid} requires pairing (status {readResult})");
                         return data;
                     }
                     catch (Exception e)

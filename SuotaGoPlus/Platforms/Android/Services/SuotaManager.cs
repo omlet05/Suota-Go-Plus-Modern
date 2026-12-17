@@ -144,7 +144,7 @@ namespace suota_pgp.Droid.Services
                 _fileManager.LoadFirmware(fileName);
 
                 _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(_progressPercent++, "Connecting to Bonded Go+"));
-                await _bleManager.ConnectDevice(device);
+                await _bleManager.ConnectDevice(device, ensureBond: true);
 
                 _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(_progressPercent++, "Enabling SUOTA on Go+"));
                 _logger.Log("Enabling SUOTA on Go+", Category.Info, Priority.None);
@@ -209,7 +209,7 @@ namespace suota_pgp.Droid.Services
 
             try
             {
-                await _bleManager.ConnectDevice(_suotaDevice);
+                await _bleManager.ConnectDevice(_suotaDevice, ensureBond: true);
 
                 // Begin listening to service status to intercept any errors and MemType confirmation.
                 _logger.Log("Listening to SPOTA Service Status Characteristic", Category.Info, Priority.None);

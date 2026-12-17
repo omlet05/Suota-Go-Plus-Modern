@@ -58,17 +58,29 @@ namespace suota_pgp.Droid.Services
             {
                 _stateManager.State = AppState.Getting;
 
-                _logger.Log("Extract: connecting...", Category.Info, Priority.None);
+                // First try WITHOUT bonding: the patched extractor firmware may expose
+                // the keys unencrypted. On this Android 17 beta the BT stack can crash
+                // mid-pairing, so avoid pairing unless the read actually requires it.
+                _logger.Log("Extract: connecting (no pairing yet)...", Category.Info, Priority.None);
                 await _bleManager.ConnectDevice(device);
-                _logger.Log("Extract: reading device key...", Category.Info, Priority.None);
 
-                byte[] key = await _bleManager.ReadCharacteristic(device, Constants.DeviceKeyCharacteristicUuid);
-                device.DeviceKey = Helper.ByteArrayToString(key);
+                try
+                {
+                    await ReadKeys(device);
+                }
+                catch (Exception readEx)
+                {
+                    _logger.Log($"Extract: read without bond failed ({readEx.Message}) - pairing first...", Category.Warn, Priority.None);
+                    try { await _bleManager.DisconnectDevice(device); } catch { }
 
-                _logger.Log("Extract: key=" + Helper.ByteArrayToString(key), Category.Info, Priority.None);
-                byte[] blob = await _bleManager.ReadCharacteristic(device, Constants.BlobKeyCharacteristicUuid);
-                _logger.Log("Extract: blob len=" + (blob?.Length ?? -1), Category.Info, Priority.None);
-                device.BlobKey = Helper.ByteArrayToString(blob);
+                    bool bonded = await _bleManager.EnsureBondedAsync(device);
+                    if (!bonded)
+                        throw new Exception("Pairing failed - could not bond with the device. Check the logs.");
+
+                    _logger.Log("Extract: bonded, reconnecting...", Category.Info, Priority.None);
+                    await _bleManager.ConnectDevice(device);
+                    await ReadKeys(device);
+                }
 
                 await _bleManager.DisconnectDevice(device);
             }
@@ -81,6 +93,18 @@ namespace suota_pgp.Droid.Services
             {
                 _stateManager.State = AppState.Idle;
             }
+        }
+
+        private async Task ReadKeys(GoPlus device)
+        {
+            _logger.Log("Extract: reading device key...", Category.Info, Priority.None);
+            byte[] key = await _bleManager.ReadCharacteristic(device, Constants.DeviceKeyCharacteristicUuid);
+            device.DeviceKey = Helper.ByteArrayToString(key);
+            _logger.Log("Extract: key=" + Helper.ByteArrayToString(key), Category.Info, Priority.None);
+
+            byte[] blob = await _bleManager.ReadCharacteristic(device, Constants.BlobKeyCharacteristicUuid);
+            _logger.Log("Extract: blob len=" + (blob?.Length ?? -1), Category.Info, Priority.None);
+            device.BlobKey = Helper.ByteArrayToString(blob);
         }
 
         /// <summary>
@@ -99,7 +123,7 @@ namespace suota_pgp.Droid.Services
             {
                 _stateManager.State = AppState.Restoring;
 
-                await _bleManager.ConnectDevice(device);
+                await _bleManager.ConnectDevice(device, ensureBond: true);
 
                 await _bleManager.NotifyRegister(device, Constants.RestoreCharacteristicStatusUuid);
 
