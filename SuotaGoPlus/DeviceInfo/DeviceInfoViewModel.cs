@@ -68,7 +68,9 @@ namespace suota_pgp
                 if (SetProperty(ref _selectedDevice, value))
                 {
                     GetDeviceInfoCommand.RaiseCanExecuteChanged();
+                    PairCommand.RaiseCanExecuteChanged();
                     RestoreCommand.RaiseCanExecuteChanged();
+                    SaveCommand.RaiseCanExecuteChanged();
                 }
             }
         }
