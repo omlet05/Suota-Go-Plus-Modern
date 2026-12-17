@@ -123,7 +123,8 @@ namespace suota_pgp.Droid.Services
             {
                 _stateManager.State = AppState.Restoring;
 
-                await _bleManager.ConnectDevice(device, ensureBond: true);
+                // Restore characteristic is PERM(WR, ENABLE) - unencrypted, no bond needed.
+                await _bleManager.ConnectDevice(device);
 
                 await _bleManager.NotifyRegister(device, Constants.RestoreCharacteristicStatusUuid);
 

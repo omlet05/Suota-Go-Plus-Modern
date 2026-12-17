@@ -47,5 +47,11 @@ Signed release APKs are attached to the [GitHub releases](https://github.com/oml
 - If the security scan disables the app right after install (sideloaded BLE apps can be flagged HARMFUL): `adb shell pm enable com.coderjesus.suota_pgp`
 - Put `patch.img` in `Android/data/com.coderjesus.suota_pgp/files/SuotaPgp/` on the phone (no storage permission needed on API 33+).
 
+## Usage notes
+- **Patch (SUOTA)**: pair the Go+ in Pokemon GO first, then PATCH DEVICE tab -> select the bonded Go+ -> Start Patch (uses `patch.img` from `Android/data/com.coderjesus.suota_pgp/files/SuotaPgp/`). The app unpairs the Go+ when the patch completes.
+- **Key extraction**: the patched Go+ advertises as "PGP Key Extractor". KEY EXTRACTOR tab -> Scan -> select it -> Get Device Info -> Save. The extractor characteristics are **unencrypted** (`PERM(RD, ENABLE)`), so **no pairing/bond is needed** - the app reads the keys directly over an unbonded connection.
+- **Android 17 beta (Pixel 10 Pro XL / Broadcom controller)**: the patched Go+ does not accept LE connections from this phone (the stack initiates with a random RPA address and the controller firmware watchdog-crashes ~10s after each connect attempt). On such devices, do the **key extraction on an older Android phone** (verified working on a Redmi Note 7 / Android 12). The SUOTA patch itself works on both.
+- If the Bluetooth stack restarts while pairing/connecting (you'll see "bluetooth turned off/on"), just retry - the app re-issues the operation automatically.
+
 ## Credits
 All credit for the original application goes to **[Jesus805](https://github.com/Jesus805)**.

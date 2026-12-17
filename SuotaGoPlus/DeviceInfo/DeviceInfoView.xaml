@@ -90,9 +90,6 @@
                     Grid.ColumnSpan="2"
                     HorizontalOptions="Center">
                 <Button Margin="5"
-                        Text="Pair"
-                        Command="{Binding PairCommand}"/>
-                <Button Margin="5"
                         Text="Get Device Info"
                         Command="{Binding GetDeviceInfoCommand}"/>
                 <Button Margin="5"

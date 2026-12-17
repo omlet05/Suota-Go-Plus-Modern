@@ -35,7 +35,6 @@ namespace suota_pgp
                     SaveCommand.RaiseCanExecuteChanged();
                     ScanCommand.RaiseCanExecuteChanged();
                     StopScanCommand.RaiseCanExecuteChanged();
-                    PairCommand.RaiseCanExecuteChanged();
                 }
             }
         }
@@ -68,7 +67,6 @@ namespace suota_pgp
                 if (SetProperty(ref _selectedDevice, value))
                 {
                     GetDeviceInfoCommand.RaiseCanExecuteChanged();
-                    PairCommand.RaiseCanExecuteChanged();
                     RestoreCommand.RaiseCanExecuteChanged();
                     SaveCommand.RaiseCanExecuteChanged();
                 }
@@ -76,8 +74,6 @@ namespace suota_pgp
         }
 
         public DelegateCommand GetDeviceInfoCommand { get; private set; }
-
-        public DelegateCommand PairCommand { get; private set; }
 
         public DelegateCommand RestoreCommand { get; private set; }
 
@@ -104,7 +100,6 @@ namespace suota_pgp
             Devices = new ObservableCollection<GoPlus>();
 
             GetDeviceInfoCommand = new DelegateCommand(GetDeviceInfo, GetDeviceInfoCanExecute);
-            PairCommand = new DelegateCommand(Pair, PairCanExecute);
             RestoreCommand = new DelegateCommand(Restore, RestoreCanExecute);
             SaveCommand = new DelegateCommand(Save, SaveCanExecute);
             ScanCommand = new DelegateCommand(Scan, ScanCanExecute);
@@ -131,38 +126,6 @@ namespace suota_pgp
             SaveCommand.RaiseCanExecuteChanged();
         }
 
-        private async void Pair()
-        {
-            if (SelectedDevice == null)
-                return;
-            if (_stateManager.State == AppState.Scanning)
-            {
-                _bleManager.StopScan();
-                await System.Threading.Tasks.Task.Delay(1000);
-            }
-            if (_stateManager.State != AppState.Idle)
-                return;
-            _stateManager.State = AppState.Getting;
-            try
-            {
-                bool ok = await _bleManager.EnsureBondedAsync(SelectedDevice);
-                if (ok)
-                    _notifyManager.ShowShortToast("Paired with " + SelectedDevice.Name);
-                else
-                    _notifyManager.ShowDialogErrorBox("Pairing failed - check the logs panel and try again.");
-            }
-            finally
-            {
-                _stateManager.State = AppState.Idle;
-            }
-        }
-
-        private bool PairCanExecute()
-        {
-            return (AppState == AppState.Idle || AppState == AppState.Scanning) &&
-                   !ErrorState.HasFlag(ErrorState.BluetoothDisabled) &&
-                   SelectedDevice != null;
-        }
 
         private bool GetDeviceInfoCanExecute()
         {
