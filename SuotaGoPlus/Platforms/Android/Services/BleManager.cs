@@ -192,6 +192,7 @@ namespace suota_pgp.Droid.Services
                     {
                         _logger.Log($"Service {serviceUuid} not found, discovering (attempt {attempt + 1})", Category.Warn, Priority.None);
                         var services = await pgp.GetServicesAsync();
+                        _logger.Log($"Discovered {services?.Count() ?? 0} services: {string.Join(", ", (services ?? Enumerable.Empty<IService>()).Select(x => x.Id.ToString()))}", Category.Info, Priority.None);
                         foreach (var sv in services)
                             if (sv.Id == serviceUuid) { service = sv; break; }
                     }
@@ -291,7 +292,12 @@ namespace suota_pgp.Droid.Services
             {
                 try
                 {
-                    await _adapter.ConnectToDeviceAsync(native);
+                    // Connect via known-device id so Plugin.BLE creates a FRESH IDevice:
+                    // after the Go+ reboots into SUOTA mode its GATT table changes (adds fef5),
+                    // and reusing a cached IDevice would keep the old (stale) service list.
+                    IDevice fresh = await _adapter.ConnectToKnownDeviceAsync(MacToDeviceId(device.BtAddress));
+                    _devicesFound[device] = fresh;
+                    native = fresh;
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 
                     // Small delay after connection before starting operations
