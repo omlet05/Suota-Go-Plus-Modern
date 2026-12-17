@@ -9,24 +9,27 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="auto" />
                 <RowDefinition Height="auto" />
+                <RowDefinition Height="auto" />
                 <RowDefinition />
                 <RowDefinition Height="auto" />
             </Grid.RowDefinitions>
-            <Label Grid.Row="0"
+            <Button Grid.Row="0" Text="Close" Clicked="OnCloseClicked"
+                    HorizontalOptions="End" Margin="10,4" Padding="16,4" FontSize="14"/>
+            <Label Grid.Row="1"
                    Text="Keep your Pokemon GO Plus near your phone until the update process is complete."
                    HorizontalOptions="Center"
                    Margin="10"/>
-            <ProgressBar Grid.Row="1"
+            <ProgressBar Grid.Row="2"
                          Progress="{Binding Progress}"
                          ProgressColor="#1ac6ff"
                          Margin="10"/>
-            <Editor Grid.Row="2"
+            <Editor Grid.Row="3"
                     Text="{Binding ProgressText}"
                     IsSpellCheckEnabled="False"
                     IsEnabled="False"/>
             <!-- Live log panel, same shared history as the main page, so the
                  user can follow what is happening while the patch is flashing. -->
-            <local:LogsView Grid.Row="3"/>
+            <local:LogsView Grid.Row="4"/>
         </Grid>
     </ContentPage.Content>
 </ContentPage>

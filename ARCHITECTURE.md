@@ -32,6 +32,13 @@ Do not modify it. This includes:
 **If a change to any shared file is unavoidable, re-validate a full patch on a
 real Pokémon GO+ before considering it done.** Document any exception here.
 
+**Boundary clarification (2026-12-17):** the frozen zone is the patch *logic*
+(`SuotaManager`) and the shared BLE/DI infrastructure. The flashing *page UI*
+(`Suota/SuotaView.xaml(.cs)`, `Suota/SuotaViewModel.cs`) is **not** frozen —
+it was adjusted per user request the same day (auto-close 2.5s after a
+successful flash + a manual "Close" button) because the log panel trapped the
+user on that page. UI-only changes there do not require patch re-validation.
+
 ---
 
 ## 1. Project Structure

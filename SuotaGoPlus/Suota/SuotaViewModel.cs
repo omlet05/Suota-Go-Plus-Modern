@@ -1,7 +1,9 @@
+using Microsoft.Maui.ApplicationModel;
 using Prism.Events;
 using Prism.Mvvm;
 using Prism.Navigation;
 using suota_pgp.Model;
+using System.Threading.Tasks;
 
 namespace suota_pgp
 {
@@ -46,9 +48,18 @@ namespace suota_pgp
             {
                 Progress = 1.0;
                 ProgressText += "Success";
-                //NavigationParameters p = new NavigationParameters();
-                //p.Add("suotaSuccess", true);
-                //_navigation.GoBackAsync(p);
+                // User request 2026-12-17: auto-close the flashing page shortly
+                // after a successful flash so the log panel does not trap the
+                // user on this page. UI-only change - the patch state machine
+                // (SuotaManager) is frozen and untouched.
+                Task.Run(async () =>
+                {
+                    await Task.Delay(2500);
+                    MainThread.BeginInvokeOnMainThread(async () =>
+                    {
+                        try { await _navigation.GoBackAsync(); } catch { }
+                    });
+                });
             }
             else
             {
