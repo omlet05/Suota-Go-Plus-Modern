@@ -72,8 +72,7 @@ namespace suota_pgp.Droid.Services
         /// <returns></returns>
         public List<GoPlus> GetBondedDevices()
         {
-            _devicesFound.Clear();
-            List<IDevice> devices = new List<IDevice>(_adapter.GetSystemConnectedOrPairedDevices());
+            List<IDevice> devices = NativeBondedIDevices();
             List<GoPlus> pgpList = new List<GoPlus>();
             foreach (var d in devices)
                 _logger.Log($"system device: name={d.Name ?? "<null>"} addr={d.Id}", Category.Info, Priority.None);
@@ -162,6 +161,31 @@ namespace suota_pgp.Droid.Services
             mi.Invoke(androidDev, null);
         }
 
+        private List<IDevice> NativeBondedIDevices()
+        {
+            var result = new List<IDevice>();
+            var nativeBonded = Android.Bluetooth.BluetoothAdapter.DefaultAdapter?.BondedDevices;
+            if (nativeBonded == null) return result;
+            foreach (var nd in nativeBonded)
+            {
+                try
+                {
+                    var known = _adapter.GetKnownDevicesByIds(new[] { MacToDeviceId(nd.Address) });
+                    if (known != null)
+                        foreach (var k in known) { result.Add(k); break; }
+                }
+                catch { }
+            }
+            return result;
+        }
+
+        private static Guid MacToDeviceId(string mac)
+        {
+            // Plugin.BLE derives IDevice.Id as 00000000-0000-0000-0000-<mac bytes>
+            string hex = (mac ?? "").Replace(":", "").ToLowerInvariant();
+            return new Guid("00000000-0000-0000-0000-" + hex.PadRight(12, '0'));
+        }
+
         /// <summary>
         /// Make sure the GoPlus is present in _devicesFound, re-resolving the system
         /// paired device by Bluetooth address if needed (the cache is cleared on every
@@ -172,7 +196,7 @@ namespace suota_pgp.Droid.Services
             if (device == null) throw new ArgumentNullException("device");
             if (_devicesFound.TryGetValue(device, out IDevice found)) return found;
 
-            foreach (IDevice sysDev in _adapter.GetSystemConnectedOrPairedDevices())
+            foreach (IDevice sysDev in NativeBondedIDevices())
             {
                 var androidDev = (Android.Bluetooth.BluetoothDevice)sysDev.NativeDevice;
                 if (string.Equals(androidDev.Address, device.BtAddress, StringComparison.OrdinalIgnoreCase))
@@ -180,6 +204,26 @@ namespace suota_pgp.Droid.Services
                     _devicesFound[device] = sysDev;
                     _logger.Log($"Re-resolved paired device {androidDev.Address} ({androidDev.Name})", Category.Info, Priority.None);
                     return sysDev;
+                }
+            }
+            // last resort: native bonded list -> connect by known device id
+            var nativeBonded = Android.Bluetooth.BluetoothAdapter.DefaultAdapter?.BondedDevices;
+            if (nativeBonded != null)
+            {
+                foreach (var nd in nativeBonded)
+                {
+                    if (string.Equals(nd.Address, device.BtAddress, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var id = MacToDeviceId(nd.Address);
+                        var known = _adapter.GetKnownDevicesByIds(new[] { id });
+                        if (known != null)
+                            foreach (var k in known)
+                            {
+                                _devicesFound[device] = k;
+                                _logger.Log($"Re-resolved known device {nd.Address} ({nd.Name})", Category.Info, Priority.None);
+                                return k;
+                            }
+                    }
                 }
             }
             throw new ArgumentException("This device does not exist in discovered devices");
@@ -360,7 +404,7 @@ namespace suota_pgp.Droid.Services
 
                 characteristic = await service.GetCharacteristicAsync(charUuid);
 
-                _charCache.Add(charUuid, characteristic);
+                _charCache[charUuid] = characteristic;
             }
 
             if (!characteristic.CanWrite)
@@ -435,7 +479,7 @@ namespace suota_pgp.Droid.Services
 
                 characteristic = await service.GetCharacteristicAsync(charUuid);
 
-                _charCache.Add(charUuid, characteristic);
+                _charCache[charUuid] = characteristic;
             }
 
             if (characteristic.CanRead)
@@ -504,7 +548,7 @@ namespace suota_pgp.Droid.Services
 
                 characteristic = await service.GetCharacteristicAsync(charUuid);
 
-                _charCache.Add(charUuid, characteristic);
+                _charCache[charUuid] = characteristic;
             }
 
             _registeredNotifyChar.Add(characteristic);
@@ -550,7 +594,7 @@ namespace suota_pgp.Droid.Services
 
                 characteristic = await service.GetCharacteristicAsync(charUuid);
 
-                _charCache.Add(charUuid, characteristic);
+                _charCache[charUuid] = characteristic;
             }
 
             characteristic.ValueUpdated -= KeyChar_ValueUpdated;

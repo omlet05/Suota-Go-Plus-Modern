@@ -221,8 +221,10 @@ namespace suota_pgp.Droid.Services
                 _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress(_progressPercent++, $"Setting MemType to 0x{memType.ToString("x2")}"));
                 await _bleManager.WriteCharacteristic(_suotaDevice, Constants.SpotaMemDevUuid, memType);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger.Log($"StepOne failed: {ex}", Category.Exception, Priority.High);
+                _notifyManager.ShowShortToast("SUOTA reconnect failed: " + ex.Message);
                 CancelRequested = true;
                 IsSuotaActive = false;
             }
@@ -297,8 +299,10 @@ namespace suota_pgp.Droid.Services
                 // After all the blocks are written, begin patching.
                 BeginPatch();
             }
-            catch(Exception)
+            catch(Exception ex)
             {
+                _logger.Log($"StepTwo failed: {ex}", Category.Exception, Priority.High);
+                _notifyManager.ShowShortToast("SUOTA write failed: " + ex.Message);
                 CancelRequested = true;
                 IsSuotaActive = false;
             }
@@ -514,7 +518,7 @@ namespace suota_pgp.Droid.Services
         private void OnGoPlusFound(GoPlus device)
         {
             // Ignore if not performing SUOTA or if a device was already found
-            if (!IsSuotaActive)
+            if (!IsSuotaActive || _suotaDevice != null)
                 return;
 
             if (device == null)
