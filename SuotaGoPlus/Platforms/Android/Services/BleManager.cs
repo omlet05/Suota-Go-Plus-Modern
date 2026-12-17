@@ -502,25 +502,12 @@ namespace suota_pgp.Droid.Services
             if (!_adapter.ConnectedDevices.Contains(pgp))
                 throw new Exception("This device is not connected");
 
-            ICharacteristic characteristic;
-
             // Wait a bit before reading.
             await Task.Delay(Constants.DelayMS);
 
-            if (_charCache.ContainsKey(charUuid))
-            {
-                characteristic = _charCache[charUuid];
-            }
-            else
-            {
-                Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
-
-                IService service = await pgp.GetServiceAsync(serviceUuid);
-
-                characteristic = await service.GetCharacteristicAsync(charUuid);
-
-                _charCache[charUuid] = characteristic;
-            }
+            ICharacteristic characteristic = await ResolveCharacteristic(pgp, charUuid);
+            if (characteristic == null)
+                throw new Exception($"Characteristic {charUuid} not found on device");
 
             if (characteristic.CanRead)
             {

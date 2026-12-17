@@ -1,4 +1,4 @@
-﻿using Prism.Events;
+using Prism.Events;
 using Prism.Logging;
 using Prism.Mvvm;
 using suota_pgp.Model;
@@ -51,18 +51,23 @@ namespace suota_pgp.Droid.Services
             {
                 _stateManager.State = AppState.Getting;
 
+                _logger.Log("Extract: connecting...", Category.Info, Priority.None);
                 await _bleManager.ConnectDevice(device);
+                _logger.Log("Extract: reading device key...", Category.Info, Priority.None);
 
                 byte[] key = await _bleManager.ReadCharacteristic(device, Constants.DeviceKeyCharacteristicUuid);
                 device.DeviceKey = Helper.ByteArrayToString(key);
 
+                _logger.Log("Extract: key=" + Helper.ByteArrayToString(key), Category.Info, Priority.None);
                 byte[] blob = await _bleManager.ReadCharacteristic(device, Constants.BlobKeyCharacteristicUuid);
+                _logger.Log("Extract: blob len=" + (blob?.Length ?? -1), Category.Info, Priority.None);
                 device.BlobKey = Helper.ByteArrayToString(blob);
 
                 await _bleManager.DisconnectDevice(device);
             }
             catch (Exception e)
             {
+                _logger.Log($"Extract failed: {e}", Category.Exception, Priority.High);
                 _notifyManager.ShowDialogInfoBox($"Unable to get Device Information. Please try again. Error: {e.Message}");
             }
             finally

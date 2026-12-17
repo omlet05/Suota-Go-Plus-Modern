@@ -20,11 +20,15 @@ namespace Prism.Logging
     public interface ILoggerFacade { void Log(string message, Category category, Priority priority); }
     public class DebugLogger : ILoggerFacade
     {
+        /// <summary>Raised on every log line (any thread); UI subscribers should marshal to the main thread.</summary>
+        public static event Action<string> LogReceived;
+
         public void Log(string message, Category category, Priority priority)
         {
-            var line = $"[{category}/{priority}] {message}";
+            var line = $"[{category}] {message}";
             System.Diagnostics.Debug.WriteLine(line);
             try { Android.Util.Log.Info("SUOTA_APP", line); } catch { }
+            try { LogReceived?.Invoke(line); } catch { }
         }
     }
 }

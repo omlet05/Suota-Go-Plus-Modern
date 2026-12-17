@@ -6,4 +6,5 @@
             Title="Pokemon GO Plus Key Extractor">
     <local:ConnectView />
     <local:DeviceInfoView />
+    <local:LogsView />
 </TabbedPage>

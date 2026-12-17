@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:suota_pgp"
+             x:Class="suota_pgp.LogsView"
+             Title="Logs">
+    <Grid RowDefinitions="Auto,*">
+        <Button Grid.Row="0" Text="Clear" Command="{Binding ClearCommand}" HorizontalOptions="End" Margin="6"/>
+        <CollectionView Grid.Row="1" ItemsSource="{Binding Lines}">
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Label Text="{Binding .}" FontSize="11" FontFamily="Monospace" Margin="6,1"/>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
+</ContentPage>
