@@ -42,8 +42,6 @@ namespace suota_pgp
 
             containerRegistry.RegisterForNavigation<Microsoft.Maui.Controls.NavigationPage>();
             containerRegistry.RegisterForNavigation<MainPage>();
-            containerRegistry.RegisterForNavigation<DeviceInfoView>();
-            containerRegistry.RegisterForNavigation<ConnectView>();
             containerRegistry.RegisterForNavigation<SuotaView>();
         }
 

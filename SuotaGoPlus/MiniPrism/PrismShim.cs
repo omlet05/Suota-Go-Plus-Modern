@@ -25,7 +25,7 @@ namespace Prism.Logging
 
         public void Log(string message, Category category, Priority priority)
         {
-            var line = $"[{category}] {message}";
+            var line = $"{DateTime.Now:HH:mm:ss.fff} [{category}] {message}";
             System.Diagnostics.Debug.WriteLine(line);
             try { Android.Util.Log.Info("SUOTA_APP", line); } catch { }
             try { LogReceived?.Invoke(line); } catch { }

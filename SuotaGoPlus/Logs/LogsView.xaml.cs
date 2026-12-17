@@ -1,23 +1,22 @@
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using System.Collections.ObjectModel;
-using Prism.Commands;
 using Prism.Logging;
 
 namespace suota_pgp
 {
-    public partial class LogsView : ContentPage
+    public partial class LogsView : ContentView
     {
         public ObservableCollection<string> Lines { get; } = new ObservableCollection<string>();
-        public DelegateCommand ClearCommand { get; }
 
         public LogsView()
         {
             InitializeComponent();
             BindingContext = this;
-            ClearCommand = new DelegateCommand(() => Lines.Clear());
             DebugLogger.LogReceived += OnLog;
         }
+
+        private void OnClear(object sender, System.EventArgs e) => Lines.Clear();
 
         private void OnLog(string line)
         {
@@ -25,6 +24,9 @@ namespace suota_pgp
             {
                 Lines.Add(line);
                 if (Lines.Count > 800) Lines.RemoveAt(0);
+                // auto-scroll to bottom
+                if (LogList != null && Lines.Count > 0)
+                    LogList.ScrollTo(Lines.Count - 1);
             });
         }
     }

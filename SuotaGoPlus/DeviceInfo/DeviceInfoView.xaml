@@ -1,9 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="suota_pgp.DeviceInfoView"
-             xmlns:local="clr-namespace:suota_pgp"
-             Title="Key Extractor">
+             xmlns:local="clr-namespace:suota_pgp">
     <ContentPage.Resources>
         <ResourceDictionary>
             <local:AppStateToBoolConverter x:Key="ss2b"/>
@@ -11,7 +10,7 @@
             <local:ErrorStateToStringConverter x:Key="es2s"/>
         </ResourceDictionary>
     </ContentPage.Resources>
-    <ContentPage.Content>
+    <ContentView.Content>
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition />
@@ -148,5 +147,5 @@
                     Command="{Binding SaveCommand}"
                     HorizontalOptions="Center"/>
         </Grid>
-    </ContentPage.Content>
-</ContentPage>
+    </ContentView.Content>
+</ContentView>

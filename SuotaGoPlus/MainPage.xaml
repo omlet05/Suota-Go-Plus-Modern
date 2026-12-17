@@ -1,10 +1,16 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
-<TabbedPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
             xmlns:local="clr-namespace:suota_pgp"
             x:Class="suota_pgp.MainPage"
             Title="Pokemon GO Plus Key Extractor">
-    <local:ConnectView />
-    <local:DeviceInfoView />
-    <local:LogsView />
-</TabbedPage>
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="0" ColumnDefinitions="*,*,Auto" BackgroundColor="#512b58">
+            <Button x:Name="TabPatch" Grid.Column="0" Text="PATCH DEVICE" Clicked="OnTabPatch" TextColor="White" BackgroundColor="Transparent"/>
+            <Button x:Name="TabKey" Grid.Column="1" Text="KEY EXTRACTOR" Clicked="OnTabKey" TextColor="White" BackgroundColor="Transparent"/>
+        <Label x:Name="VersionLabel" Grid.Column="2" TextColor="#cccccc" FontSize="12" VerticalOptions="Center" Margin="0,0,10,0"/>
+        </Grid>
+        <ContentView x:Name="Host" Grid.Row="1"/>
+        <local:LogsView x:Name="LogsPanel" Grid.Row="2"/>
+    </Grid>
+</ContentPage>

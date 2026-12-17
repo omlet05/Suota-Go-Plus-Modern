@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:suota_pgp"
-             x:Class="suota_pgp.LogsView"
-             Title="Logs">
-    <Grid RowDefinitions="Auto,*">
-        <Button Grid.Row="0" Text="Clear" Command="{Binding ClearCommand}" HorizontalOptions="End" Margin="6"/>
-        <CollectionView Grid.Row="1" ItemsSource="{Binding Lines}">
-            <CollectionView.ItemTemplate>
-                <DataTemplate>
-                    <Label Text="{Binding .}" FontSize="11" FontFamily="Monospace" Margin="6,1"/>
-                </DataTemplate>
-            </CollectionView.ItemTemplate>
-        </CollectionView>
-    </Grid>
-</ContentPage>
+             x:Class="suota_pgp.LogsView">
+    <Border Stroke="#88888888" StrokeThickness="1" BackgroundColor="#14000000">
+        <Grid RowDefinitions="Auto,*" HeightRequest="190">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Logs" FontAttributes="Bold" Margin="8,4"/>
+                <Button Grid.Column="1" Text="Clear" Clicked="OnClear" Margin="4" Padding="8,2" FontSize="12"/>
+            </Grid>
+            <CollectionView x:Name="LogList" Grid.Row="1" ItemsSource="{Binding Lines}">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <Label Text="{Binding .}" FontSize="10" FontFamily="Monospace" Margin="8,0"/>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+    </Border>
+</ContentView>

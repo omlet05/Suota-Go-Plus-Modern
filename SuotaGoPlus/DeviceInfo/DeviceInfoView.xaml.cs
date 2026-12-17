@@ -3,7 +3,7 @@ using Microsoft.Maui.Controls;
 
 namespace suota_pgp
 {
-	public partial class DeviceInfoView : ContentPage
+	public partial class DeviceInfoView : ContentView
 	{
 		public DeviceInfoView()
 		{
