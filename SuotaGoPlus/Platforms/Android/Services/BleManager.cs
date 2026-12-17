@@ -1,4 +1,4 @@
-﻿using Plugin.BLE;
+using Plugin.BLE;
 using Plugin.BLE.Abstractions;
 using Plugin.BLE.Abstractions.Contracts;
 using Plugin.BLE.Abstractions.Extensions;
@@ -87,7 +87,7 @@ namespace suota_pgp.Droid.Services
                         BtAddress = androidDev.Address
                     };
 
-                    _devicesFound.Add(pgp, device);
+                    _devicesFound[pgp] = device;
                     pgpList.Add(pgp);
                 }
             }
@@ -149,14 +149,33 @@ namespace suota_pgp.Droid.Services
                 throw new ArgumentNullException("device");
             }
 
-            if (!_devicesFound.ContainsKey(device))
-            {
-                throw new ArgumentException("This device does not exist in discovered devices");
-            }
-
-            var androidDev = (Android.Bluetooth.BluetoothDevice) _devicesFound[device].NativeDevice;
+            IDevice native = EnsureDevice(device);
+            var androidDev = (Android.Bluetooth.BluetoothDevice) native.NativeDevice;
             var mi = androidDev.Class.GetMethod("removeBond", null);
             mi.Invoke(androidDev, null);
+        }
+
+        /// <summary>
+        /// Make sure the GoPlus is present in _devicesFound, re-resolving the system
+        /// paired device by Bluetooth address if needed (the cache is cleared on every
+        /// scan/refresh, so a stale GoPlus instance must still resolve).
+        /// </summary>
+        private IDevice EnsureDevice(GoPlus device)
+        {
+            if (device == null) throw new ArgumentNullException("device");
+            if (_devicesFound.TryGetValue(device, out IDevice found)) return found;
+
+            foreach (IDevice sysDev in _adapter.GetSystemConnectedOrPairedDevices())
+            {
+                var androidDev = (Android.Bluetooth.BluetoothDevice)sysDev.NativeDevice;
+                if (string.Equals(androidDev.Address, device.BtAddress, StringComparison.OrdinalIgnoreCase))
+                {
+                    _devicesFound[device] = sysDev;
+                    _logger.Log($"Re-resolved paired device {androidDev.Address} ({androidDev.Name})", Category.Info, Priority.None);
+                    return sysDev;
+                }
+            }
+            throw new ArgumentException("This device does not exist in discovered devices");
         }
 
         /// <summary>
@@ -170,10 +189,7 @@ namespace suota_pgp.Droid.Services
                 throw new ArgumentNullException("device");
             }
 
-            if (!_devicesFound.ContainsKey(device))
-            {
-                throw new ArgumentException("This device does not exist in discovered devices");
-            }
+            IDevice native = EnsureDevice(device);
 
             // There should only be one connection at a time.
             foreach (IDevice connectedDevice in _adapter.ConnectedDevices)
@@ -193,7 +209,7 @@ namespace suota_pgp.Droid.Services
             {
                 try
                 {
-                    await _adapter.ConnectToDeviceAsync(_devicesFound[device]);
+                    await _adapter.ConnectToDeviceAsync(native);
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 
                     // Small delay after connection before starting operations
@@ -230,18 +246,15 @@ namespace suota_pgp.Droid.Services
                 throw new ArgumentNullException("device");
             }
 
-            if (!_devicesFound.ContainsKey(device))
-            {
-                throw new ArgumentException("This device does not exist in discovered devices");
-            }
+            IDevice native = EnsureDevice(device);
 
             await Task.Delay(Constants.DelayMS);
 
             // Disconnect the device if connected.
-            if (_adapter.ConnectedDevices.Contains(_devicesFound[device]))
+            if (_adapter.ConnectedDevices.Contains(native))
             {
                 _logger.Log("Disconnecting from Go+ device.", Category.Info, Priority.None);
-                await _adapter.DisconnectDeviceAsync(_devicesFound[device]);
+                await _adapter.DisconnectDeviceAsync(native);
             }
         }
 
@@ -308,17 +321,12 @@ namespace suota_pgp.Droid.Services
             if (value == null || value.Length == 0)
                 throw new ArgumentNullException("value");
 
-            if (!_devicesFound.ContainsKey(device))
-            {
-                throw new Exception("This device does not exist in discovered devices");
-            }
-
             if (value.Length > Constants.ChunkSize)
             {
                 throw new ArgumentException($"Length must be less than {Constants.ChunkSize}", "value");
             }
 
-            IDevice pgp = _devicesFound[device];
+            IDevice pgp = EnsureDevice(device);
 
             if (!_adapter.ConnectedDevices.Contains(pgp))
             {
@@ -397,10 +405,8 @@ namespace suota_pgp.Droid.Services
             if (charUuid == null)
                 throw new ArgumentNullException("charUuid");
 
-            if (!_devicesFound.ContainsKey(device))
-                throw new Exception("This device does not exist in discovered devices");
             
-            IDevice pgp = _devicesFound[device];
+            IDevice pgp = EnsureDevice(device);
 
             if (!_adapter.ConnectedDevices.Contains(pgp))
                 throw new Exception("This device is not connected");
@@ -468,11 +474,8 @@ namespace suota_pgp.Droid.Services
             if (charUuid == null)
                 throw new ArgumentNullException("charUuid");
 
-            if (!_devicesFound.ContainsKey(device))
-                throw new Exception("This device does not exist in discovered devices");
 
-
-            IDevice pgp = _devicesFound[device];
+            IDevice pgp = EnsureDevice(device);
 
             if (!_adapter.ConnectedDevices.Contains(pgp))
                 throw new Exception("This device is not connected");
@@ -518,10 +521,7 @@ namespace suota_pgp.Droid.Services
             if (charUuid == null)
                 throw new ArgumentNullException("charUuid");
 
-            if (!_devicesFound.ContainsKey(device))
-                throw new Exception("This device does not exist in discovered devices");
-
-            IDevice pgp = _devicesFound[device];
+            IDevice pgp = EnsureDevice(device);
 
             if (!_adapter.ConnectedDevices.Contains(pgp))
                 throw new Exception("This device is not connected");
@@ -597,7 +597,7 @@ namespace suota_pgp.Droid.Services
                             Name = androidDev.Name,
                             BtAddress = androidDev.Address
                         };
-                        _devicesFound.Add(pgp, device);
+                        _devicesFound[pgp] = device;
                         _aggregator.GetEvent<PrismEvents.GoPlusFoundEvent>().Publish(pgp);
                     }
                 }
@@ -616,7 +616,7 @@ namespace suota_pgp.Droid.Services
                                 Name = androidDev.Name,
                                 BtAddress = androidDev.Address
                             };
-                            _devicesFound.Add(pgp, device);
+                            _devicesFound[pgp] = device;
                             _aggregator.GetEvent<PrismEvents.GoPlusFoundEvent>().Publish(pgp);
                         }
                     }

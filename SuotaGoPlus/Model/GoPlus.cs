@@ -1,4 +1,6 @@
-﻿using Prism.Mvvm;
+using Prism.Mvvm;
+
+using System;
 
 namespace suota_pgp.Model
 {
@@ -78,5 +80,11 @@ namespace suota_pgp.Model
         /// Initializes a new Instance of 'GoPlus'
         /// </summary>
         public GoPlus() { }
+
+        public override bool Equals(object obj)
+            => obj is GoPlus other && string.Equals(BtAddress, other.BtAddress, StringComparison.OrdinalIgnoreCase);
+
+        public override int GetHashCode()
+            => (BtAddress ?? string.Empty).ToUpperInvariant().GetHashCode();
     }
 }
