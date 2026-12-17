@@ -202,14 +202,24 @@ namespace Prism.Ioc
         public object Resolve(Type type)
         {
             if (_instances.TryGetValue(type, out var inst)) return inst;
-            if (_singletons.TryGetValue(type, out var factory)) return factory();
-            // concrete class: construct with constructor injection
+            if (_singletons.TryGetValue(type, out var factory))
+            {
+                // TRUE singleton: cache the created instance under the service type
+                // so every later resolve returns the same object. The old code never
+                // cached anything (it checked the concrete impl type against a map
+                // keyed by service type, which always missed), so EVERY resolve
+                // built a new instance - the app ended up with 4+ BleManager
+                // instances all subscribed to the same adapter events (quadrupled
+                // logs, split device caches, connection interference).
+                var created = factory();
+                _instances[type] = created;
+                return created;
+            }
+            // concrete class: construct with constructor injection (not cached)
             var impl = type.IsInterface || type.IsAbstract ? throw new InvalidOperationException($"No registration for {type}") : type;
             var ctor = impl.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
             var args = ctor.GetParameters().Select(p => Resolve(p.ParameterType)).ToArray();
-            var obj = ctor.Invoke(args);
-            if (_singletons.ContainsKey(impl)) _instances[impl] = obj; // cache singleton impl
-            return obj;
+            return ctor.Invoke(args);
         }
 
         public Page ResolvePage(string name)

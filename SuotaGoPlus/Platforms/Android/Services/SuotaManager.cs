@@ -229,6 +229,13 @@ namespace suota_pgp.Droid.Services
 
             try
             {
+                // The phone's stack runs its own GATT service discovery ~70ms after
+                // connect and caches the result for the whole connection. If the Go+
+                // SUOTA bootloader has only just booted, that discovery comes back
+                // empty and the empty result sticks. Give the bootloader time to
+                // settle before reconnecting.
+                _logger.Log("Waiting 4s for the Go+ SUOTA bootloader to settle before reconnecting...", Category.Info, Priority.None);
+                await Task.Delay(4000);
                 await _bleManager.ConnectDevice(_suotaDevice, ensureBond: true);
 
                 // Begin listening to service status to intercept any errors and MemType confirmation.

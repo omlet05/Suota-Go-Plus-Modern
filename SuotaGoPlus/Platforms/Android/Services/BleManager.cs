@@ -32,8 +32,11 @@ namespace suota_pgp.Droid.Services
         private ILoggerFacade _logger;
         private INotifyManager _notifyManager;
         private IStateManager _stateManager;
-        private Dictionary<Guid, ICharacteristic> _charCache;
-        private Dictionary<GoPlus, IDevice> _devicesFound;
+        // Concurrent: adapter events arrive on background threads while the UI/flow
+        // threads read these caches - a plain Dictionary can miss entries or corrupt
+        // under concurrent read/write.
+        private System.Collections.Concurrent.ConcurrentDictionary<Guid, ICharacteristic> _charCache;
+        private System.Collections.Concurrent.ConcurrentDictionary<GoPlus, IDevice> _devicesFound;
         private List<ICharacteristic> _registeredNotifyChar;
 
         /// <summary>
@@ -47,8 +50,8 @@ namespace suota_pgp.Droid.Services
                           IStateManager stateManager)
         {
             _aggregator = aggregator;
-            _charCache = new Dictionary<Guid, ICharacteristic>();
-            _devicesFound = new Dictionary<GoPlus, IDevice>();
+            _charCache = new System.Collections.Concurrent.ConcurrentDictionary<Guid, ICharacteristic>();
+            _devicesFound = new System.Collections.Concurrent.ConcurrentDictionary<GoPlus, IDevice>();
             _registeredNotifyChar = new List<ICharacteristic>();
             _ble = ble;
             _ble.StateChanged += _ble_StateChanged;
@@ -316,7 +319,8 @@ namespace suota_pgp.Droid.Services
             // with only 7ms between attempts, so every attempt hit the same
             // not-yet-discovered state. Retry with real delays instead.
             const int maxAttempts = 10;
-            bool nativeDiscoveryDone = false;
+            bool reconnectDone = false;
+            bool nativeDiagDone = false;
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 try
@@ -327,12 +331,21 @@ namespace suota_pgp.Droid.Services
                         var services = await pgp.GetServicesAsync();
                         int count = services?.Count() ?? 0;
                         _logger.Log($"Service {serviceUuid} not found yet, {count} services discovered (attempt {attempt + 1}/{maxAttempts})", Category.Warn, Priority.None);
-                        if (count == 0 && !nativeDiscoveryDone)
+                        if (count == 0 && !reconnectDone)
                         {
-                            // The connect-time discovery came back empty and is being
-                            // served from cache: force a real over-the-air discovery
-                            // after letting the peripheral settle, then retry.
-                            nativeDiscoveryDone = true;
+                            // The connect-time discovery came back empty and that empty
+                            // result is stickied for this connection (even native
+                            // discoverServices() re-returns it instantly). Only a fresh
+                            // connection gets a fresh discovery state machine.
+                            reconnectDone = true;
+                            await ReconnectForFreshDiscovery(pgp);
+                            continue;
+                        }
+                        if (count == 0 && !nativeDiagDone)
+                        {
+                            // Still empty after a fresh connection: run the native
+                            // discovery once for ground-truth diagnostics in the logs.
+                            nativeDiagDone = true;
                             await ForceNativeDiscovery(pgp);
                             continue;
                         }
@@ -510,23 +523,52 @@ namespace suota_pgp.Droid.Services
         }
 
         /// <summary>
+        /// Disconnect + reconnect to give the stack a fresh GATT discovery state
+        /// machine. The connect-time discovery result (empty or not) is stickied
+        /// for the life of a connection on some stacks (Pixel/Broadcom, newer
+        /// Android) - even native discoverServices() re-returns the cached empty
+        /// result instantly - so a fresh connection is the only reliable way to
+        /// force a real over-the-air re-discovery.
+        /// </summary>
+        private async Task ReconnectForFreshDiscovery(IDevice pgp)
+        {
+            try
+            {
+                _logger.Log("0 services cached - reconnecting to force a fresh over-the-air discovery...", Category.Info, Priority.None);
+                if (_adapter.ConnectedDevices.Contains(pgp))
+                    await _adapter.DisconnectDeviceAsync(pgp);
+                await Task.Delay(1500);
+                var cts = new System.Threading.CancellationTokenSource(20000);
+                await _adapter.ConnectToDeviceAsync(pgp, new Plugin.BLE.Abstractions.ConnectParameters(), cts.Token);
+                _logger.Log("Reconnected - waiting 3s for the peripheral to settle before retrying discovery...", Category.Info, Priority.None);
+                await Task.Delay(3000);
+            }
+            catch (Exception ex)
+            {
+                _logger.Log($"Reconnect for fresh discovery failed (non fatal): {ex.Message}", Category.Warn, Priority.None);
+            }
+        }
+
+        /// <summary>
         /// Force a real over-the-air GATT service discovery through the native
-        /// BluetoothGatt (public API). Needed because the stack initiates its own
-        /// discovery immediately at connect time - on some stacks (Pixel/Broadcom,
-        /// newer Android) that first discovery runs before the peripheral is ready
-        /// (e.g. the Go+ SUOTA bootloader still negotiating connection parameters),
-        /// comes back empty, and every later plugin.BLE query then hits that cached
-        /// empty result instantly. Waiting a bit and re-running discovery natively
-        /// both fixes the flow and gives us ground truth in the logs.
+        /// BluetoothGatt (public API) - used as ground-truth diagnostics when the
+        /// plugin still sees 0 services after a fresh connection. Everything is
+        /// done via reflection (hierarchy walk for the internal _gatt field, no
+        /// `as` casts on reflected Java objects) so it cannot silently no-op.
         /// </summary>
         private async Task ForceNativeDiscovery(IDevice device)
         {
             try
             {
-                // Plugin.BLE.Android.Device keeps the native gatt in an internal field.
-                var gattField = device.GetType().GetField("_gatt",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var gatt = gattField?.GetValue(device) as Android.Bluetooth.BluetoothGatt;
+                // Plugin.BLE.Android.Device keeps the native gatt in an internal
+                // field; GetField does not flatten non-public base-class fields,
+                // so walk the hierarchy explicitly.
+                System.Reflection.FieldInfo gattField = null;
+                for (var t = device.GetType(); t != null && gattField == null; t = t.BaseType)
+                    gattField = t.GetField("_gatt",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+                var gatt = gattField?.GetValue(device);
+                _logger.Log($"Native gatt diag: deviceType={device.GetType().FullName} fieldFound={gattField != null} gattType={gatt?.GetType().FullName ?? "null"}", Category.Info, Priority.None);
                 if (gatt == null)
                 {
                     _logger.Log("Native discovery skipped: gatt not accessible.", Category.Warn, Priority.None);
@@ -534,16 +576,21 @@ namespace suota_pgp.Droid.Services
                 }
                 _logger.Log("Forcing native service discovery (waiting 2.5s for the peripheral to settle)...", Category.Info, Priority.None);
                 await Task.Delay(2500);
-                bool started = gatt.DiscoverServices();
+                var discover = gatt.GetType().GetMethod("DiscoverServices");
+                bool started = (bool)discover.Invoke(gatt, null);
                 _logger.Log($"Native discoverServices() started: {started}.", Category.Info, Priority.None);
+                var servicesProp = gatt.GetType().GetProperty("Services");
                 for (int i = 0; i < 16; i++)
                 {
                     await Task.Delay(500);
-                    var svcs = gatt.Services;
+                    var svcs = servicesProp?.GetValue(gatt) as System.Collections.IList;
                     int n = svcs?.Count ?? 0;
                     if (n > 0)
                     {
-                        _logger.Log($"Native discovery found {n} services: {string.Join(", ", svcs.Select(s => s.Uuid?.ToString()))}", Category.Info, Priority.None);
+                        var uuids = new List<string>();
+                        foreach (var s in svcs)
+                            uuids.Add(s.GetType().GetProperty("Uuid")?.GetValue(s)?.ToString() ?? "?");
+                        _logger.Log($"Native discovery found {n} services: {string.Join(", ", uuids)}", Category.Info, Priority.None);
                         return;
                     }
                 }
@@ -681,7 +728,7 @@ namespace suota_pgp.Droid.Services
                         return;
                     else
                     {
-                        _charCache.Remove(charUuid); // evict stale characteristic
+                        _charCache.TryRemove(charUuid, out _); // evict stale characteristic
                         if (i < Constants.RetryCount - 1)
                         {
                             _aggregator.GetEvent<PrismEvents.ProgressUpdateEvent>().Publish(new Progress($"Write to characteristic unsuccessful, trying again."));
