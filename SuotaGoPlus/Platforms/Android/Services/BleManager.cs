@@ -311,17 +311,22 @@ namespace suota_pgp.Droid.Services
         {
             if (_charCache.TryGetValue(charUuid, out var cached)) return cached;
             Guid serviceUuid = Constants.Char2ServiceMap[charUuid];
-            for (int attempt = 0; attempt < Constants.RetryCount; attempt++)
+            // Service discovery after a fresh connection can take seconds on some
+            // stacks (Pixel/Broadcom, newer Android). The old loop retried 3 times
+            // with only 7ms between attempts, so every attempt hit the same
+            // not-yet-discovered state. Retry with real delays instead.
+            const int maxAttempts = 10;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 try
                 {
                     IService service = await pgp.GetServiceAsync(serviceUuid);
                     if (service == null)
                     {
-                        _logger.Log($"Service {serviceUuid} not found, discovering (attempt {attempt + 1})", Category.Warn, Priority.None);
                         var services = await pgp.GetServicesAsync();
-                        _logger.Log($"Discovered {services?.Count() ?? 0} services: {string.Join(", ", (services ?? Enumerable.Empty<IService>()).Select(x => x.Id.ToString()))}", Category.Info, Priority.None);
-                        foreach (var sv in services)
+                        int count = services?.Count() ?? 0;
+                        _logger.Log($"Service {serviceUuid} not found yet, {count} services discovered (attempt {attempt + 1}/{maxAttempts})", Category.Warn, Priority.None);
+                        foreach (var sv in services ?? Enumerable.Empty<IService>())
                             if (sv.Id == serviceUuid) { service = sv; break; }
                     }
                     if (service != null)
@@ -334,7 +339,8 @@ namespace suota_pgp.Droid.Services
                 {
                     _logger.Log($"Resolve {charUuid} failed (attempt {attempt + 1}): {ex.Message}", Category.Exception, Priority.High);
                 }
-                await Task.Delay(Constants.DelayMS);
+                if (attempt < maxAttempts - 1)
+                    await Task.Delay(1500);
             }
             return null;
         }
@@ -470,6 +476,12 @@ namespace suota_pgp.Droid.Services
                     }
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 
+                    // Clear Android's cached GATT database. After a firmware change
+                    // (Go+ rebooted into SUOTA mode) the peripheral exposes a different
+                    // set of services; some stacks (Pixel/Broadcom, newer Android) keep
+                    // serving the stale cache and discovery then returns 0 services.
+                    RefreshGattCache(native);
+
                     // Small delay after connection before starting operations
                     await Task.Delay(500);
                     return;
@@ -491,6 +503,43 @@ namespace suota_pgp.Droid.Services
 
             _logger.Log($"Unable to Connect to Pokemon GO Plus.", Category.Exception, Priority.High);
             throw new Exception("Unable to Connect to Pokemon GO Plus");
+        }
+
+        /// <summary>
+        /// Best-effort clear of Android's cached GATT database via the hidden
+        /// BluetoothGatt.refresh() method. Required when the peripheral's GATT
+        /// database changed between connections (e.g. the Go+ rebooted into SUOTA
+        /// mode): without it some stacks keep serving the stale cache and service
+        /// discovery returns 0 services. Failures are logged and ignored - the
+        /// retry loop in ResolveCharacteristic remains as a safety net.
+        /// </summary>
+        private void RefreshGattCache(IDevice device)
+        {
+            try
+            {
+                // Plugin.BLE.Android.Device keeps the native gatt in an internal field.
+                var gattField = device.GetType().GetField("_gatt",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var gatt = gattField?.GetValue(device);
+                if (gatt == null)
+                {
+                    _logger.Log("GATT refresh skipped: native gatt not accessible.", Category.Warn, Priority.None);
+                    return;
+                }
+                var refresh = gatt.GetType().GetMethod("refresh",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (refresh == null)
+                {
+                    _logger.Log("GATT refresh skipped: refresh() method not found.", Category.Warn, Priority.None);
+                    return;
+                }
+                bool ok = (bool)refresh.Invoke(gatt, null);
+                _logger.Log($"GATT cache refresh invoked: {ok}.", Category.Info, Priority.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.Log($"GATT cache refresh failed (non fatal): {ex.Message}", Category.Warn, Priority.None);
+            }
         }
 
         /// <summary>

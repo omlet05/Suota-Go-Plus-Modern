@@ -1,6 +1,7 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:suota_pgp"
              x:Class="suota_pgp.SuotaView"
              Title="SUOTA in progress">
     <ContentPage.Content>
@@ -9,6 +10,7 @@
                 <RowDefinition Height="auto" />
                 <RowDefinition Height="auto" />
                 <RowDefinition />
+                <RowDefinition Height="auto" />
             </Grid.RowDefinitions>
             <Label Grid.Row="0"
                    Text="Keep your Pokemon GO Plus near your phone until the update process is complete."
@@ -22,6 +24,9 @@
                     Text="{Binding ProgressText}"
                     IsSpellCheckEnabled="False"
                     IsEnabled="False"/>
+            <!-- Live log panel, same shared history as the main page, so the
+                 user can follow what is happening while the patch is flashing. -->
+            <local:LogsView Grid.Row="3"/>
         </Grid>
     </ContentPage.Content>
 </ContentPage>
