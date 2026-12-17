@@ -316,6 +316,7 @@ namespace suota_pgp.Droid.Services
             // with only 7ms between attempts, so every attempt hit the same
             // not-yet-discovered state. Retry with real delays instead.
             const int maxAttempts = 10;
+            bool nativeDiscoveryDone = false;
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 try
@@ -326,6 +327,15 @@ namespace suota_pgp.Droid.Services
                         var services = await pgp.GetServicesAsync();
                         int count = services?.Count() ?? 0;
                         _logger.Log($"Service {serviceUuid} not found yet, {count} services discovered (attempt {attempt + 1}/{maxAttempts})", Category.Warn, Priority.None);
+                        if (count == 0 && !nativeDiscoveryDone)
+                        {
+                            // The connect-time discovery came back empty and is being
+                            // served from cache: force a real over-the-air discovery
+                            // after letting the peripheral settle, then retry.
+                            nativeDiscoveryDone = true;
+                            await ForceNativeDiscovery(pgp);
+                            continue;
+                        }
                         foreach (var sv in services ?? Enumerable.Empty<IService>())
                             if (sv.Id == serviceUuid) { service = sv; break; }
                     }
@@ -476,12 +486,6 @@ namespace suota_pgp.Droid.Services
                     }
                     _logger.Log("Successfully connected to Pokemon GO Plus.", Category.Info, Priority.None);
 
-                    // Clear Android's cached GATT database. After a firmware change
-                    // (Go+ rebooted into SUOTA mode) the peripheral exposes a different
-                    // set of services; some stacks (Pixel/Broadcom, newer Android) keep
-                    // serving the stale cache and discovery then returns 0 services.
-                    RefreshGattCache(native);
-
                     // Small delay after connection before starting operations
                     await Task.Delay(500);
                     return;
@@ -506,39 +510,48 @@ namespace suota_pgp.Droid.Services
         }
 
         /// <summary>
-        /// Best-effort clear of Android's cached GATT database via the hidden
-        /// BluetoothGatt.refresh() method. Required when the peripheral's GATT
-        /// database changed between connections (e.g. the Go+ rebooted into SUOTA
-        /// mode): without it some stacks keep serving the stale cache and service
-        /// discovery returns 0 services. Failures are logged and ignored - the
-        /// retry loop in ResolveCharacteristic remains as a safety net.
+        /// Force a real over-the-air GATT service discovery through the native
+        /// BluetoothGatt (public API). Needed because the stack initiates its own
+        /// discovery immediately at connect time - on some stacks (Pixel/Broadcom,
+        /// newer Android) that first discovery runs before the peripheral is ready
+        /// (e.g. the Go+ SUOTA bootloader still negotiating connection parameters),
+        /// comes back empty, and every later plugin.BLE query then hits that cached
+        /// empty result instantly. Waiting a bit and re-running discovery natively
+        /// both fixes the flow and gives us ground truth in the logs.
         /// </summary>
-        private void RefreshGattCache(IDevice device)
+        private async Task ForceNativeDiscovery(IDevice device)
         {
             try
             {
                 // Plugin.BLE.Android.Device keeps the native gatt in an internal field.
                 var gattField = device.GetType().GetField("_gatt",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var gatt = gattField?.GetValue(device);
+                var gatt = gattField?.GetValue(device) as Android.Bluetooth.BluetoothGatt;
                 if (gatt == null)
                 {
-                    _logger.Log("GATT refresh skipped: native gatt not accessible.", Category.Warn, Priority.None);
+                    _logger.Log("Native discovery skipped: gatt not accessible.", Category.Warn, Priority.None);
                     return;
                 }
-                var refresh = gatt.GetType().GetMethod("refresh",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                if (refresh == null)
+                _logger.Log("Forcing native service discovery (waiting 2.5s for the peripheral to settle)...", Category.Info, Priority.None);
+                await Task.Delay(2500);
+                bool started = gatt.DiscoverServices();
+                _logger.Log($"Native discoverServices() started: {started}.", Category.Info, Priority.None);
+                for (int i = 0; i < 16; i++)
                 {
-                    _logger.Log("GATT refresh skipped: refresh() method not found.", Category.Warn, Priority.None);
-                    return;
+                    await Task.Delay(500);
+                    var svcs = gatt.Services;
+                    int n = svcs?.Count ?? 0;
+                    if (n > 0)
+                    {
+                        _logger.Log($"Native discovery found {n} services: {string.Join(", ", svcs.Select(s => s.Uuid?.ToString()))}", Category.Info, Priority.None);
+                        return;
+                    }
                 }
-                bool ok = (bool)refresh.Invoke(gatt, null);
-                _logger.Log($"GATT cache refresh invoked: {ok}.", Category.Info, Priority.None);
+                _logger.Log("Native discovery finished: still 0 services after 8s.", Category.Warn, Priority.None);
             }
             catch (Exception ex)
             {
-                _logger.Log($"GATT cache refresh failed (non fatal): {ex.Message}", Category.Warn, Priority.None);
+                _logger.Log($"Native discovery failed (non fatal): {ex.Message}", Category.Warn, Priority.None);
             }
         }
 
