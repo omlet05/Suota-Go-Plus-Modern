@@ -61,3 +61,9 @@ Signed release APKs are attached to the [GitHub releases](https://github.com/oml
 
 ## AI assistance & testing
 This fork was developed **with AI assistance (Mistral Vibe)**. It was tested end-to-end on **two phones** — a **Google Pixel 10 Pro XL (Android 17 beta)** and a **Redmi Note 7 (Android 12)** — and with a **real Pokémon GO Plus** device: SUOTA patch (patch.img), Device Key + Blob extraction, and firmware restore were all verified working on real hardware.
+
+## Support
+
+If you'd like to support this project:
+
+[![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/omlet05)
